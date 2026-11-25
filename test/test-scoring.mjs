@@ -1,0 +1,192 @@
+// test/test-scoring.mjs
+// Unit tests for 6-layer scoring, area rankings, balanced route selection, 2-Opt TSP, and XSS escaping.
+
+import assert from 'node:assert';
+import { calculateHexScore, calculateAreaRankings, DEFAULT_SCORING_WEIGHTS } from '../lib/scoring.ts';
+import {
+  haversineKm,
+  selectDiverseCandidates,
+  orderStopsOptimally,
+  totalPathDistanceKm,
+  escapeHtml,
+  buildGoogleMapsMultiStopUrl,
+  formatRouteWhatsAppSummary,
+} from '../lib/routing.ts';
+
+console.log('Running scoring, routing, and security unit tests...');
+
+// 1. Test 6-layer default scoring calculation (with default 0.5 fallback for c_pln & c_economy)
+const sampleHex = {
+  c_building: 0.8,
+  c_population: 0.6,
+  c_trigger: 0.9,
+  c_internet_gap: 0.7,
+  excluded: false,
+};
+
+// (0.8*0.25 + 0.6*0.20 + 0.9*0.20 + 0.7*0.15 + 0.5*0.10 + 0.5*0.10) * 100
+// = (0.20 + 0.12 + 0.18 + 0.105 + 0.05 + 0.05) * 100 = 70.5
+const score = calculateHexScore(sampleHex, DEFAULT_SCORING_WEIGHTS);
+assert.strictEqual(score, 70.5, `Expected 70.5, got ${score}`);
+console.log('✓ calculateHexScore 6-layer default weights passed');
+
+// 2. Test explicit 6-layer values
+const fullHex = {
+  ...sampleHex,
+  c_pln: 0.9,
+  c_economy: 1.0,
+};
+// 60.5 + (0.9*0.10 + 1.0*0.10)*100 = 60.5 + 19.0 = 79.5
+assert.strictEqual(calculateHexScore(fullHex, DEFAULT_SCORING_WEIGHTS), 79.5);
+console.log('✓ calculateHexScore explicit c_pln & c_economy passed');
+
+// 3. Test excluded hex returns 0
+assert.strictEqual(calculateHexScore({ ...sampleHex, excluded: true }, DEFAULT_SCORING_WEIGHTS), 0);
+console.log('✓ calculateHexScore excluded check passed');
+
+// 4. Test custom weights normalization
+const customWeights = { building: 0.5, population: 0.5, trigger: 0.0, internet_gap: 0.0, pln: 0.0, economy: 0.0 };
+assert.strictEqual(calculateHexScore(sampleHex, customWeights), 70.0);
+console.log('✓ calculateHexScore custom weights normalization passed');
+
+// 5. Test calculateAreaRankings
+const mockFeatures = [
+  {
+    type: 'Feature',
+    id: 'hex_1',
+    geometry: { type: 'Polygon', coordinates: [[[115.2, -8.6], [115.21, -8.6], [115.21, -8.61], [115.2, -8.6]]] },
+    properties: {
+      h3_index: 'hex_1',
+      kabupaten: 'Kota Denpasar',
+      kecamatan: 'Denpasar Selatan',
+      desa: 'Sanur',
+      building_count: 500,
+      population: 4000,
+      trigger_count: 20,
+      trigger_breakdown: { kampus: 2, sekolah: 5, kantor: 4, hotel: 3, kuliner: 6 },
+      ookla_avg_down_kbps: 18000,
+      ookla_missing: false,
+      c_building: 0.9,
+      c_population: 0.85,
+      c_trigger: 0.9,
+      c_internet_gap: 0.75,
+      c_pln: 0.8,
+      c_economy: 0.9,
+      excluded: false,
+    },
+  },
+  {
+    type: 'Feature',
+    id: 'hex_2',
+    geometry: { type: 'Polygon', coordinates: [[[115.1, -8.7], [115.11, -8.7], [115.11, -8.71], [115.1, -8.7]]] },
+    properties: {
+      h3_index: 'hex_2',
+      kabupaten: 'Kabupaten Badung',
+      kecamatan: 'Kuta Selatan',
+      desa: 'Jimbaran',
+      building_count: 300,
+      population: 2000,
+      trigger_count: 10,
+      trigger_breakdown: { kampus: 0, sekolah: 3, kantor: 2, hotel: 2, kuliner: 3 },
+      ookla_avg_down_kbps: 25000,
+      ookla_missing: false,
+      c_building: 0.7,
+      c_population: 0.6,
+      c_trigger: 0.7,
+      c_internet_gap: 0.5,
+      c_pln: 0.6,
+      c_economy: 0.95,
+      excluded: false,
+    },
+  },
+  {
+    type: 'Feature',
+    id: 'hex_excluded',
+    geometry: { type: 'Polygon', coordinates: [[[115.3, -8.3], [115.31, -8.3], [115.31, -8.31], [115.3, -8.3]]] },
+    properties: {
+      h3_index: 'hex_excluded',
+      kabupaten: 'Kabupaten Bangli',
+      kecamatan: 'Kintamani',
+      desa: null,
+      building_count: 2,
+      population: 15,
+      trigger_count: 0,
+      trigger_breakdown: {},
+      ookla_avg_down_kbps: null,
+      ookla_missing: true,
+      c_building: 0.05,
+      c_population: 0.05,
+      c_trigger: 0.0,
+      c_internet_gap: 0.5,
+      excluded: true,
+    },
+  },
+];
+
+const rankings = calculateAreaRankings(mockFeatures, DEFAULT_SCORING_WEIGHTS);
+assert.strictEqual(rankings.length, 2, 'Excluded hex should not produce a ranking item');
+assert.strictEqual(rankings[0].rank, 1);
+assert.strictEqual(rankings[0].kecamatan, 'Denpasar Selatan');
+assert.strictEqual(rankings[1].rank, 2);
+assert.strictEqual(rankings[1].kecamatan, 'Kuta Selatan');
+assert(rankings[0].summaryReason.includes('kampus'), 'Summary reason should mention kampus');
+console.log('✓ calculateAreaRankings aggregation and ranking passed');
+
+// 6. Test selectDiverseCandidates avoids starving Hex 2 or Kafe/Kantor categories
+const skewPlaces = [
+  ...Array.from({ length: 15 }, (_, i) => ({
+    id: `h1_hotel_${i}`,
+    h3_index: 'hexA',
+    name: `Hotel A${i}`,
+    category: 'hotel',
+    lat: -8.65 + i * 0.001,
+    lon: 115.16,
+  })),
+  { id: 'h2_kantor_1', h3_index: 'hexB', name: 'Kantor B', category: 'kantor', lat: -8.67, lon: 115.18 },
+  { id: 'h2_kuliner_1', h3_index: 'hexB', name: 'Kafe B', category: 'kuliner', lat: -8.671, lon: 115.181 },
+];
+const chosen = selectDiverseCandidates(skewPlaces, 6);
+assert(chosen.some((p) => p.h3_index === 'hexB'), 'Diverse sampling must include places from hexB');
+assert(chosen.some((p) => p.category === 'kantor'), 'Diverse sampling must include kantor');
+console.log('✓ selectDiverseCandidates multi-hex fairness passed');
+
+// 7. Test 2-opt TSP optimization shortens or preserves tour and honors startLocation
+const zigzagStops = [
+  { id: '1', name: 'NorthWest', category: 'kantor', lat: -8.60, lon: 115.10 },
+  { id: '2', name: 'SouthEast', category: 'hotel', lat: -8.70, lon: 115.20 },
+  { id: '3', name: 'NorthEast', category: 'kuliner', lat: -8.60, lon: 115.20 },
+  { id: '4', name: 'SouthWest', category: 'kantor', lat: -8.70, lon: 115.10 },
+];
+const rawDist = totalPathDistanceKm(zigzagStops);
+const optimized = orderStopsOptimally(zigzagStops, 10, { lat: -8.701, lon: 115.101 });
+assert.strictEqual(optimized[0].id, '4', 'Start should be nearest to startLocation (SouthWest)');
+assert(totalPathDistanceKm(optimized) < rawDist, '2-opt tour must be strictly shorter than zigzag input');
+assert(haversineKm(-8.65, 115.15, -8.65, 115.15) === 0);
+console.log('✓ orderStopsOptimally 2-opt & GPS startLocation passed');
+
+// 8. Test HTML XSS escaping
+const xss = '<img src=x onerror="alert(1)">\'&';
+const escaped = escapeHtml(xss);
+assert(!escaped.includes('<') && !escaped.includes('>'), 'HTML tags must be escaped');
+assert(escaped.includes('&lt;img'), 'Must convert < to &lt;');
+console.log('✓ escapeHtml XSS sanitization passed');
+
+// 9. Test Multi-Stop Google Maps URL & WhatsApp Summary formatting
+const sampleRoute = [
+  { id: '1', name: 'Kantor A', category: 'kantor', lat: -8.65, lon: 115.20, stopNumber: 1, timeWindow: '09:00 - 09:25' },
+  { id: '2', name: 'Kafe B', category: 'kuliner', lat: -8.66, lon: 115.21, stopNumber: 2, timeWindow: '09:30 - 09:55', legDistanceKm: 1.4 },
+  { id: '3', name: 'Hotel C', category: 'hotel', lat: -8.67, lon: 115.22, stopNumber: 3, timeWindow: '10:00 - 10:25', legDistanceKm: 1.5 },
+];
+const gmaps = buildGoogleMapsMultiStopUrl(sampleRoute, null);
+assert(gmaps.includedCount === 3);
+assert(gmaps.url.includes('origin=-8.65%2C115.2'), 'Must set origin to stop 1');
+assert(gmaps.url.includes('destination=-8.67%2C115.22'), 'Must set destination to final stop');
+assert(gmaps.url.includes('waypoints=-8.66%2C115.21'), 'Must set intermediate waypoints');
+
+const waText = formatRouteWhatsAppSummary(sampleRoute, { totalDistanceKm: 2.9, estimatedDurationMin: 8 }, 'Denpasar');
+assert(waText.includes('Rute Canvassing ICONNET Bali'));
+assert(waText.includes('1. [09:00 - 09:25] *Kantor A*'));
+assert(waText.includes('2.9 km'));
+console.log('✓ buildGoogleMapsMultiStopUrl & formatRouteWhatsAppSummary passed');
+
+console.log('\nAll unit tests passed successfully!');

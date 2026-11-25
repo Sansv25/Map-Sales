@@ -1,36 +1,115 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Peta Peluang WiFi Bali (MapSales) — Sales Opportunity & Canvassing Route Planner
 
-## Getting Started
+> **Aplikasi intelijen geospasial & perencanaan rute canvassing lapangan untuk penjualan WiFi fixed broadband (ICONNET / PLN Icon Plus) di seluruh Provinsi Bali berbasis grid hexagon Uber H3 (resolusi 8).**
 
-First, run the development server:
+Aplikasi ini membantu tim sales menjawab: *"Area mana yang paling potensial untuk didatangi minggu ini?"* dan langsung menghasilkan garis rute perjalanan optimal antar titik prospek di atas peta jalan nyata. Skor dihitung dari 6 layer data terbuka (*open data*) legal dan gratis.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## 📌 Model Skor Peluang (6 Layer Data Terbuka)
+
+Grid menggunakan **H3 Resolusi 8** (~0,74 km² per cell, 8.700 hexagon daratan Bali). Tiap hexagon memiliki 6 komponen yang dinormalisasi ke skala **0.0 – 1.0 (percentile rank)** di seluruh Bali:
+
+| Komponen | Arti | Bobot Default | Sumber Data |
+|---|---|---|---|
+| **`building`** | Kepadatan bangunan fisik & komersial | **0.25** (25%) | Overture Maps Foundation (`theme=buildings`) |
+| **`population`** | Estimasi jumlah penduduk tetap | **0.20** (20%) | WorldPop 100m High-Resolution Raster |
+| **`trigger`** | Kepadatan POI pemicu (hotel/villa, kuliner, kantor, sekolah, kampus) | **0.20** (20%) | Overture Maps (`theme=places`) — 55.858 tempat |
+| **`internet_gap`** | Celah kualitas internet ($1 - \text{rank kecepatan}$ Ookla) | **0.15** (15%) | Ookla Speedtest® Open Data (Fixed + Mobile) |
+| **`pln`** | Kesiapan infrastruktur tiang listrik & gardu PLN | **0.10** (10%) | Overture Maps (`theme=infrastructure`) |
+| **`economy`** | Daya beli konsumsi per kapita bulanan | **0.10** (10%) | Badan Pusat Statistik (BPS) Provinsi Bali 2024 |
+
+$$\text{Skor} = \left( \sum (\text{bobot} \times \text{komponen}) \right) \times 100$$
+
+---
+
+## ✨ Fitur Utama
+
+- **Heatmap H3 Interaktif + 4 Preset Strategi:** Slider bobot dinamis 0ms di klien beserta preset instan (*Seimbang*, *Perumahan*, *Villa & Bisnis*, *Blank Spot*).
+- **Multi-Hexagon Canvassing (Maks. 5 Hexagon):** Klik hingga 5 hexagon sekaligus; area terpilih menjadi 100% transparan agar jalanan dan pin POI tampil jelas.
+- **Garis Rute Canvassing GPS (2-Opt TSP + OSRM):** Mengurutkan hingga 15 stop prospek berimbang lintas kategori/hexagon dengan optimasi 2-Opt anti-zigzag dan menggambar polyline jalan raya nyata lengkap dengan badge urutan stop & estimasi waktu.
+- **Ekspor Rute Multi-Stop ke Google Maps & WhatsApp:** Sekali klik buka rute navigasi *turn-by-turn* di Google Maps atau salin *checklist* kunjungan siap kirim ke WhatsApp.
+- **Global Search (55.858 Tempat & Kecamatan):** Pencarian cepat dengan indeks GIN trigram PostgreSQL (`/api/search`).
+- **Radar 1 km (`/api/nearby`):** Pindai prospek usaha terdekat dalam radius 1 km dari GPS HP atau titik tengah peta.
+- **Bot ICONNET AI (`/api/chat`):** Asisten perencanaan strategi rute berbasis NVIDIA NIM.
+- **Info Last Update (`WITA`):** Menampilkan tanggal pembaruan terakhir masing-masing hexagon saat diklik.
+
+---
+
+## 🏗️ Arsitektur Sistem
+
+```text
+[Pipeline Data Python]
+  Overture (Buildings, Places, Infrastructure) + WorldPop + Ookla + geoBoundaries + BPS
+      │
+      ▼ (DuckDB / GeoPandas / rasterstats / h3)
+  Supabase (Postgres + PostGIS: tabel hex_scores & poi_places)
+      │
+      ▼ (RPC get_hexes_geojson() + Trigram/Spatial Indexes)
+[Next.js 16 App Router (Turbopack)]
+  ├── /api/hexes   (Cache 1 jam + ETag + gzip)
+  ├── /api/places  (Stratified balanced query per hexagon & kategori)
+  ├── /api/search  (Pencarian 55k+ POI via pg_trgm)
+  ├── /api/nearby  (Radar radius 1 km berbasis Haversine SQL)
+  ├── /api/route   (NN + 2-Opt TSP + OSRM street geometry & legs)
+  └── /api/chat    (Bot ICONNET route advisor via NVIDIA NIM)
+      │
+      ▼
+  Klien Browser (React 19 + MapLibre GL JS + OpenFreeMap tiles)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 🚀 Memulai (Local Development)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 1. Prasyarat
+- Node.js v20+ atau v22+
+- Python 3.11+ (opsional jika menjalankan ulang pipeline data)
+- Akun Supabase (dengan ekstensi `postgis` & `pg_trgm`)
 
-## Learn More
+### 2. Instalasi & Konfigurasi
+```bash
+git clone https://github.com/Sansv25/Map-Sales.git
+cd Map-Sales
 
-To learn more about Next.js, take a look at the following resources:
+npm install
+cp .env.example .env.local
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Isi `.env.local` sesuai kredensial Anda:
+```env
+DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
+SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NVIDIA_API_KEY=nvapi-...
+NVIDIA_MODEL=nvidia/nemotron-3.5-bolt-e4b
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 3. Setup Database Supabase
+Jalankan file migrasi di `supabase/migrations/` secara berurutan di Supabase SQL Editor (atau via CLI):
+1. `20261123000001_create_hex_scores.sql`
+2. `20261125000001_sync_full_schema.sql`
+3. `20261125000002_include_updated_at_in_rpc.sql`
+4. `20261125000003_add_search_and_nearby_indexes.sql`
 
-## Deploy on Vercel
+### 4. Verifikasi & Jalankan Web
+```bash
+npm test
+npm run lint
+npm run build
+npm run dev
+```
+Buka [http://localhost:3000](http://localhost:3000).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## ⚖️ Atribusi & Lisensi Data
+
+- **Peta & Basemap**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) & [OpenFreeMap](https://openfreemap.org/).
+- **Bangunan, POI & Infrastruktur**: [Overture Maps Foundation](https://overturemaps.org/) (CDLA-Permissive-2.0 & ODbL).
+- **Populasi**: [WorldPop](https://www.worldpop.org/) (CC-BY-4.0).
+- **Batas Administrasi**: [geoBoundaries](https://www.geoboundaries.org/) (CC-BY-4.0).
+- **Data Ekonomi**: Badan Pusat Statistik (BPS) Provinsi Bali 2024.
+- **Kecepatan Internet**: [Ookla Speedtest® Open Data](https://github.com/teamookla/ookla-open-data) (CC BY-NC-SA 4.0 — memerlukan lisensi komersial terpisah untuk penggunaan komersial penuh).
+
+> **Penafian**: Skor adalah **estimasi peluang penjualan**, bukan data riil pemakaian kuota internet atau jaringan operator telekomunikasi tertentu.

@@ -1,0 +1,33 @@
+'use client';
+
+import { Info } from 'lucide-react';
+
+export default function FooterAttribution() {
+  return (
+    <footer className="w-full bg-slate-900/95 text-slate-300 text-xs px-4 py-2.5 border-t border-slate-800 z-10 shrink-0">
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-slate-300">
+          <Info className="w-4 h-4 text-amber-400 shrink-0" />
+          <p className="text-[11px] leading-tight">
+            <strong className="text-amber-300">Peta Peluang ICONNET:</strong> Skor adalah <strong>estimasi potensi</strong> (bukan data pemakaian asli), dihitung dari 6 layer data terbuka + batas wilayah resmi.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-slate-400">
+          <span>Sumber Resmi:</span>
+          <span>© OpenStreetMap (ODbL)</span>
+          <span>•</span>
+          <span>Overture Maps Foundation (CDLA)</span>
+          <span>•</span>
+          <span>BPS Provinsi Bali 2024</span>
+          <span>•</span>
+          <span>WorldPop 100m (CC-BY-4.0)</span>
+          <span>•</span>
+          <span>geoBoundaries</span>
+          <span>•</span>
+          <span>Ookla Speedtest®</span>
+        </div>
+      </div>
+    </footer>
+  );
+}

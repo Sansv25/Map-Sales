@@ -1,0 +1,263 @@
+// lib/scoring.ts
+// Pure client-side scoring functions, ranking aggregations, and color scales
+
+import type { HexFeature, ScoringWeights } from './types';
+
+export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {
+  building: 0.25,
+  population: 0.20,
+  trigger: 0.20,
+  internet_gap: 0.15,
+  pln: 0.10,
+  economy: 0.10,
+};
+
+/**
+ * Calculates weighted opportunity score [0.0 - 100.0] for a hexagon.
+ * Normalizes weights to sum to 1.0. Supports 6 comprehensive data dimensions.
+ */
+export function calculateHexScore(
+  props: {
+    c_building: number;
+    c_population: number;
+    c_trigger: number;
+    c_internet_gap: number;
+    c_pln?: number;
+    c_economy?: number;
+    excluded?: boolean;
+  },
+  weights: ScoringWeights = DEFAULT_SCORING_WEIGHTS
+): number {
+  if (props.excluded) return 0;
+
+  const wBuilding = weights.building;
+  const wPop = weights.population;
+  const wTrigger = weights.trigger;
+  const wGap = weights.internet_gap;
+  const wPln = weights.pln ?? 0;
+  const wEco = weights.economy ?? 0;
+
+  const totalWeight = wBuilding + wPop + wTrigger + wGap + wPln + wEco;
+  const wNorm = totalWeight > 0 ? totalWeight : 1.0;
+
+  const cPln = props.c_pln ?? 0.5;
+  const cEco = props.c_economy ?? 0.5;
+
+  const raw =
+    (props.c_building * wBuilding +
+      props.c_population * wPop +
+      props.c_trigger * wTrigger +
+      props.c_internet_gap * wGap +
+      cPln * wPln +
+      cEco * wEco) /
+    wNorm;
+
+  return Math.round(raw * 1000) / 10; // e.g. 89.4
+}
+
+export interface AreaRankingItem {
+  rank: number;
+  kecamatan: string;
+  kabupaten: string;
+  avgScore: number;
+  maxScore: number;
+  hexCount: number;
+  buildingCount: number;
+  population: number;
+  triggerCount: number;
+  avgSpeedMbps: number | null;
+  summaryReason: string;
+  centerLng: number;
+  centerLat: number;
+}
+
+/**
+ * Aggregates non-excluded hexagons by Kecamatan, computes weighted rankings and template-based summaries.
+ */
+export function calculateAreaRankings(
+  features: HexFeature[],
+  weights: ScoringWeights = DEFAULT_SCORING_WEIGHTS,
+  filterKabupaten?: string
+): AreaRankingItem[] {
+  interface GroupAcc {
+    kecamatan: string;
+    kabupaten: string;
+    scores: number[];
+    buildings: number;
+    population: number;
+    triggers: number;
+    speeds: number[];
+    plnCount: number;
+    triggerCounts: { kampus: number; sekolah: number; kantor: number; hotel: number; kuliner: number };
+    lngSum: number;
+    latSum: number;
+    count: number;
+  }
+
+  const groups: { [key: string]: GroupAcc } = {};
+
+  for (const f of features) {
+    const p = f.properties;
+    // Excluded hexagons are omitted from area rankings per PRD rule
+    if (p.excluded) continue;
+    if (filterKabupaten && filterKabupaten !== 'ALL' && p.kabupaten !== filterKabupaten) continue;
+
+    const kec = p.kecamatan || 'Lainnya';
+    const kab = p.kabupaten || 'Bali';
+    const key = `${kab}___${kec}`;
+
+    if (!groups[key]) {
+      groups[key] = {
+        kecamatan: kec,
+        kabupaten: kab,
+        scores: [],
+        buildings: 0,
+        population: 0,
+        triggers: 0,
+        speeds: [],
+        plnCount: 0,
+        triggerCounts: { kampus: 0, sekolah: 0, kantor: 0, hotel: 0, kuliner: 0 },
+        lngSum: 0,
+        latSum: 0,
+        count: 0,
+      };
+    }
+
+    const currentScore = calculateHexScore(p, weights);
+    groups[key].scores.push(currentScore);
+    groups[key].buildings += p.building_count || 0;
+    groups[key].population += p.population || 0;
+    groups[key].triggers += p.trigger_count || 0;
+    groups[key].plnCount += p.pln_infra_count || 0;
+
+    if (!p.ookla_missing && p.ookla_avg_down_kbps) {
+      groups[key].speeds.push(p.ookla_avg_down_kbps / 1000);
+    }
+
+    // Accumulate trigger breakdown
+    const tb = typeof p.trigger_breakdown === 'string'
+      ? JSON.parse(p.trigger_breakdown)
+      : (p.trigger_breakdown || {});
+    groups[key].triggerCounts.kampus += tb.kampus || 0;
+    groups[key].triggerCounts.sekolah += tb.sekolah || 0;
+    groups[key].triggerCounts.kantor += tb.kantor || 0;
+    groups[key].triggerCounts.hotel += tb.hotel || 0;
+    groups[key].triggerCounts.kuliner += tb.kuliner || 0;
+
+    // Centroid from coordinates
+    if (f.geometry?.coordinates?.[0]?.[0]) {
+      const coords = f.geometry.coordinates[0];
+      let hLng = 0;
+      let hLat = 0;
+      for (const pt of coords) {
+        hLng += pt[0];
+        hLat += pt[1];
+      }
+      groups[key].lngSum += hLng / coords.length;
+      groups[key].latSum += hLat / coords.length;
+    }
+    groups[key].count += 1;
+  }
+
+  // Convert to array
+  const items: AreaRankingItem[] = Object.values(groups).map((g) => {
+    const avgScore = Math.round((g.scores.reduce((a, b) => a + b, 0) / g.scores.length) * 10) / 10;
+    const maxScore = Math.round(Math.max(...g.scores) * 10) / 10;
+    const avgSpeed = g.speeds.length > 0
+      ? Math.round((g.speeds.reduce((a, b) => a + b, 0) / g.speeds.length) * 10) / 10
+      : null;
+
+    // Concise template-based reason in Indonesian
+    const reasons: string[] = [];
+    const tc = g.triggerCounts;
+    const eduCount = tc.kampus + tc.sekolah;
+
+    if (tc.kampus > 0) {
+      reasons.push(`${tc.kampus} kampus perguruan tinggi`);
+    } else if (eduCount > 0) {
+      reasons.push(`${eduCount} sekolah`);
+    }
+
+    if (tc.kantor > 0) {
+      reasons.push(`${tc.kantor} perkantoran`);
+    }
+    if (tc.hotel > 5) {
+      reasons.push(`${tc.hotel} penginapan/villa`);
+    }
+
+    if (g.plnCount > 10) {
+      reasons.push(`jalur tiang PLN padat`);
+    }
+
+    if (avgSpeed !== null) {
+      reasons.push(`internet rata-rata ${avgSpeed} Mbps`);
+    } else {
+      reasons.push(`minim jaringan Speedtest`);
+    }
+
+    const summaryReason = reasons.length > 0
+      ? reasons.slice(0, 3).join(', ')
+      : `${g.buildings.toLocaleString('id-ID')} bangunan, ${Math.round(g.population).toLocaleString('id-ID')} penduduk`;
+
+    return {
+      rank: 0,
+      kecamatan: g.kecamatan,
+      kabupaten: g.kabupaten,
+      avgScore,
+      maxScore,
+      hexCount: g.count,
+      buildingCount: g.buildings,
+      population: Math.round(g.population),
+      triggerCount: g.triggers,
+      avgSpeedMbps: avgSpeed,
+      summaryReason,
+      centerLng: g.count > 0 ? g.lngSum / g.count : 115.1889,
+      centerLat: g.count > 0 ? g.latSum / g.count : -8.4095,
+    };
+  });
+
+  // Sort by avgScore descending
+  items.sort((a, b) => b.avgScore - a.avgScore);
+
+  // Assign 1-based ranks
+  items.forEach((item, idx) => {
+    item.rank = idx + 1;
+  });
+
+  return items;
+}
+
+/**
+ * Colorblind-safe sequential color palette for Opportunity Scores (YlOrRd / Amber to Red)
+ */
+export function getScoreColor(score: number, excluded: boolean = false): string {
+  if (excluded) {
+    return '#cbd5e1'; // slate-300
+  }
+  if (score >= 85) return '#dc2626'; // red-600 (Highest opportunity)
+  if (score >= 75) return '#ea580c'; // orange-600
+  if (score >= 65) return '#f97316'; // orange-500
+  if (score >= 55) return '#f59e0b'; // amber-500
+  if (score >= 45) return '#eab308'; // yellow-500
+  if (score >= 35) return '#84cc16'; // lime-500
+  return '#10b981'; // emerald-500 (Lowest opportunity)
+}
+
+/**
+ * Returns descriptive classification in Indonesian
+ */
+export function getScoreBadge(score: number, excluded: boolean = false): { label: string; bg: string; text: string } {
+  if (excluded) {
+    return { label: 'Di Luar Target (<10 bgn)', bg: 'bg-slate-100', text: 'text-slate-500' };
+  }
+  if (score >= 80) {
+    return { label: 'Sangat Tinggi (P1)', bg: 'bg-red-100', text: 'text-red-700' };
+  }
+  if (score >= 65) {
+    return { label: 'Tinggi (P2)', bg: 'bg-orange-100', text: 'text-orange-700' };
+  }
+  if (score >= 50) {
+    return { label: 'Sedang (P3)', bg: 'bg-amber-100', text: 'text-amber-800' };
+  }
+  return { label: 'Rendah', bg: 'bg-emerald-100', text: 'text-emerald-700' };
+}

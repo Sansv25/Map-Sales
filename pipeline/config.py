@@ -4,8 +4,27 @@ All constants and tunable parameters live here.
 """
 
 import os
-from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict
+
+# Load .env.local or .env if present
+env_local = Path(__file__).resolve().parent.parent / ".env.local"
+env_file = Path(__file__).resolve().parent.parent / ".env"
+
+if env_local.exists():
+    with open(env_local, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
+elif env_file.exists():
+    with open(env_file, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
 
 # ---------------------------------------------------------------------------
 # Bali bounding box (WGS 84)
@@ -18,7 +37,6 @@ BALI_BBOX = {
     "north": -8.0,
 }
 
-# Convenience tuple (minx, miny, maxx, maxy) for libraries that expect it
 BALI_BBOX_TUPLE = (
     BALI_BBOX["west"],
     BALI_BBOX["south"],
@@ -28,24 +46,26 @@ BALI_BBOX_TUPLE = (
 
 # ---------------------------------------------------------------------------
 # H3 resolution
-# Res 8 ≈ 0.74 km² per hexagon, ~8 000 hexagons for Bali
+# Res 8 ≈ 0.74 km² per hexagon, ~7 500 - 8 000 land hexagons for Bali
 # ---------------------------------------------------------------------------
 H3_RESOLUTION = 8
 
 # ---------------------------------------------------------------------------
 # Default scoring weights (must sum to 1.0)
+# Matches frontend lib/scoring.ts DEFAULT_SCORING_WEIGHTS
 # ---------------------------------------------------------------------------
 DEFAULT_WEIGHTS: Dict[str, float] = {
-    "building": 0.30,
-    "population": 0.25,
-    "trigger": 0.25,
-    "internet_gap": 0.20,
+    "building": 0.25,
+    "population": 0.20,
+    "trigger": 0.20,
+    "internet_gap": 0.15,
+    "pln": 0.10,
+    "economy": 0.10,
 }
 
 # ---------------------------------------------------------------------------
 # Minimum building threshold
-# Hexagons with fewer buildings than this are excluded from ranking
-# (they still appear on the map but are marked excluded = true)
+# Hexagons with fewer buildings than this are marked excluded = true
 # ---------------------------------------------------------------------------
 MIN_BUILDING_THRESHOLD = 10
 
@@ -55,18 +75,15 @@ MIN_BUILDING_THRESHOLD = 10
 OOKLA_MISSING_INTERNET_GAP = 0.5  # neutral value when no Ookla data
 
 # ---------------------------------------------------------------------------
-# Supabase connection (from environment)
+# Database and Supabase connection (must be supplied via environment / .env.local)
 # ---------------------------------------------------------------------------
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
 # ---------------------------------------------------------------------------
 # Data paths (relative to repo root)
 # ---------------------------------------------------------------------------
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
-
-# ---------------------------------------------------------------------------
-# Overture Maps release version — update when a newer release is available
-# ---------------------------------------------------------------------------
-OVERTURE_RELEASE = "2026-11-18.0"
-OVERTURE_S3_BASE = f"s3://overturemaps-us-west-2/release/{OVERTURE_RELEASE}"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = REPO_ROOT / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
