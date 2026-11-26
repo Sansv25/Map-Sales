@@ -9,6 +9,11 @@ export interface PlaceItem {
   category: 'hotel' | 'kuliner' | 'kantor' | 'sekolah' | 'kampus';
   lat: number;
   lon: number;
+  phone?: string | null;
+  website?: string | null;
+  address?: string | null;
+  confidence?: number | null;
+  operating_status?: string | null;
 }
 
 export interface OrderedStop extends PlaceItem {

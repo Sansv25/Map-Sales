@@ -70,8 +70,12 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
 MIN_BUILDING_THRESHOLD = 10
 
 # ---------------------------------------------------------------------------
-# Ookla defaults
+# POI filtering & Ookla quality thresholds
 # ---------------------------------------------------------------------------
+MIN_POI_CONFIDENCE = 0.5
+MIN_OOKLA_TESTS = 5
+OOKLA_YEAR = os.getenv("OOKLA_YEAR")
+OOKLA_QUARTER = os.getenv("OOKLA_QUARTER")
 OOKLA_MISSING_INTERNET_GAP = 0.5  # neutral value when no Ookla data
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import { X, Sparkles, Route } from 'lucide-react';
 interface MapProps {
   data: HexFeatureCollection | null;
   weights?: ScoringWeights;
+  colorStops?: (number | string)[];
   selectedHexes: HexProperties[];
   onToggleSelectHex: (h3Index: string) => void;
   onClearSelection: () => void;
@@ -44,6 +45,7 @@ const CATEGORY_MAP: Record<string, { label: string; badge: string; need: string 
 export default function Map({
   data,
   weights = DEFAULT_SCORING_WEIGHTS,
+  colorStops,
   selectedHexes,
   onToggleSelectHex,
   onClearSelection,
@@ -78,6 +80,7 @@ export default function Map({
 
   // Refs kept synced inside useEffect so React Compiler rules stay satisfied
   const weightsRef = useRef(weights);
+  const colorStopsRef = useRef(colorStops);
   const onToggleSelectHexRef = useRef(onToggleSelectHex);
   const onUserLocationChangeRef = useRef(onUserLocationChange);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
@@ -88,6 +91,7 @@ export default function Map({
 
   useEffect(() => {
     weightsRef.current = weights;
+    colorStopsRef.current = colorStops;
     onToggleSelectHexRef.current = onToggleSelectHex;
     onUserLocationChangeRef.current = onUserLocationChange;
     onMapCenterChangeRef.current = onMapCenterChange;
@@ -95,7 +99,7 @@ export default function Map({
     heatmapOpacityRef.current = heatmapOpacity;
     routeGeoJsonRef.current = routeGeoJson;
     routeStopsRef.current = routeStops;
-  }, [weights, onToggleSelectHex, onUserLocationChange, onMapCenterChange, selectedH3Indices, heatmapOpacity, routeGeoJson, routeStops]);
+  }, [weights, colorStops, onToggleSelectHex, onUserLocationChange, onMapCenterChange, selectedH3Indices, heatmapOpacity, routeGeoJson, routeStops]);
 
   // Show Rich Popup on Map for a POI place (HTML-escaped to prevent XSS from external OSM/Overture names)
   const showPlacePopup = useCallback((map: maplibregl.Map, p: PlaceItem) => {
@@ -279,7 +283,7 @@ export default function Map({
         type: 'fill',
         source: 'bali-hexes',
         paint: {
-          'fill-color': fillColorExpression(weightsRef.current),
+          'fill-color': fillColorExpression(weightsRef.current, colorStopsRef.current),
           'fill-opacity': [
             'case',
             isSelectedExpr,
@@ -690,12 +694,12 @@ export default function Map({
     }
   }, [selectedH3Key, heatmapOpacity, mapLoaded]);
 
-  // Update fill-color dynamically via GPU paint expression when slider weights change
+  // Update fill-color dynamically via GPU paint expression when slider weights or quantile stops change
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded || !map.getLayer('hex-fill')) return;
-    map.setPaintProperty('hex-fill', 'fill-color', fillColorExpression(weights));
-  }, [weights, mapLoaded]);
+    map.setPaintProperty('hex-fill', 'fill-color', fillColorExpression(weights, colorStops));
+  }, [weights, colorStops, mapLoaded]);
 
   // Fly to Area or Place coordinates
   useEffect(() => {

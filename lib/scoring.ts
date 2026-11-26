@@ -232,35 +232,119 @@ export function calculateAreaRankings(
 }
 
 /**
- * Colorblind-safe sequential color palette for Opportunity Scores (YlOrRd / Amber to Red)
+ * Computes the q-th quantile [0, 1] over a sorted ascending numeric array.
  */
-export function getScoreColor(score: number, excluded: boolean = false): string {
-  if (excluded) {
-    return '#cbd5e1'; // slate-300
+export function quantile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  const clamped = Math.min(1, Math.max(0, q));
+  const pos = (sorted.length - 1) * clamped;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+export interface ScoreThresholds {
+  p50: number;
+  p80: number;
+  p95: number;
+  stops: (number | string)[];
+}
+
+const DEFAULT_COLOR_STOPS: (number | string)[] = [
+  20, '#10b981',
+  35, '#84cc16',
+  50, '#eab308',
+  65, '#f97316',
+  78, '#ea580c',
+  88, '#dc2626',
+  95, '#991b1b',
+];
+
+const PALETTE_COLORS = [
+  '#10b981',
+  '#84cc16',
+  '#eab308',
+  '#f97316',
+  '#ea580c',
+  '#dc2626',
+  '#991b1b',
+] as const;
+
+/**
+ * Computes strictly ascending quantile-based thresholds and 7 MapLibre color stops
+ * from active hexagon scores so tier badges and map hues remain meaningful after normalization shifts.
+ */
+export function computeScoreThresholds(activeScores: number[]): ScoreThresholds {
+  const sorted = activeScores.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  if (sorted.length === 0) {
+    return { p50: 50, p80: 65, p95: 80, stops: [...DEFAULT_COLOR_STOPS] };
   }
-  if (score >= 85) return '#dc2626'; // red-600 (Highest opportunity)
-  if (score >= 75) return '#ea580c'; // orange-600
-  if (score >= 65) return '#f97316'; // orange-500
-  if (score >= 55) return '#f59e0b'; // amber-500
-  if (score >= 45) return '#eab308'; // yellow-500
-  if (score >= 35) return '#84cc16'; // lime-500
-  return '#10b981'; // emerald-500 (Lowest opportunity)
+
+  const rawStopQs = [0.10, 0.25, 0.50, 0.65, 0.80, 0.95, 0.99];
+  const rawVals = rawStopQs.map((q) => Math.round(quantile(sorted, q) * 10) / 10);
+
+  // Enforce strict monotonicity required by MapLibre interpolate expressions
+  for (let i = 1; i < rawVals.length; i++) {
+    if (rawVals[i] <= rawVals[i - 1]) {
+      rawVals[i] = Math.round((rawVals[i - 1] + 0.1) * 10) / 10;
+    }
+  }
+
+  const stops: (number | string)[] = [];
+  for (let i = 0; i < rawVals.length; i++) {
+    stops.push(rawVals[i], PALETTE_COLORS[i]);
+  }
+
+  return {
+    p50: rawVals[2],
+    p80: rawVals[4],
+    p95: rawVals[5],
+    stops,
+  };
 }
 
 /**
- * Returns descriptive classification in Indonesian
+ * Colorblind-safe sequential color palette for Opportunity Scores (YlOrRd / Amber to Red)
  */
-export function getScoreBadge(score: number, excluded: boolean = false): { label: string; bg: string; text: string } {
+export function getScoreColor(
+  score: number,
+  excluded: boolean = false,
+  thresholds?: ScoreThresholds
+): string {
+  if (excluded) {
+    return '#cbd5e1'; // slate-300
+  }
+  const stops = thresholds?.stops ?? DEFAULT_COLOR_STOPS;
+  for (let i = stops.length - 2; i >= 0; i -= 2) {
+    const val = Number(stops[i]);
+    const color = String(stops[i + 1]);
+    if (score >= val) return color;
+  }
+  return String(stops[1] ?? '#10b981');
+}
+
+/**
+ * Returns descriptive quantile-based classification in Indonesian
+ */
+export function getScoreBadge(
+  score: number,
+  excluded: boolean = false,
+  thresholds?: ScoreThresholds
+): { label: string; bg: string; text: string } {
   if (excluded) {
     return { label: 'Di Luar Target (<10 bgn)', bg: 'bg-slate-100', text: 'text-slate-500' };
   }
-  if (score >= 80) {
+  const p95 = thresholds?.p95 ?? 80;
+  const p80 = thresholds?.p80 ?? 65;
+  const p50 = thresholds?.p50 ?? 50;
+
+  if (score >= p95) {
     return { label: 'Sangat Tinggi (P1)', bg: 'bg-red-100', text: 'text-red-700' };
   }
-  if (score >= 65) {
+  if (score >= p80) {
     return { label: 'Tinggi (P2)', bg: 'bg-orange-100', text: 'text-orange-700' };
   }
-  if (score >= 50) {
+  if (score >= p50) {
     return { label: 'Sedang (P3)', bg: 'bg-amber-100', text: 'text-amber-800' };
   }
   return { label: 'Rendah', bg: 'bg-emerald-100', text: 'text-emerald-700' };

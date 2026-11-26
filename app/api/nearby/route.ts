@@ -45,6 +45,11 @@ export async function GET(req: NextRequest) {
           category,
           lat,
           lon,
+          phone,
+          website,
+          address,
+          confidence,
+          operating_status,
           (
             6371000 * acos(
               LEAST(
@@ -58,7 +63,7 @@ export async function GET(req: NextRequest) {
         WHERE lat BETWEEN $1 - $3 AND $1 + $3
           AND lon BETWEEN $2 - $4 AND $2 + $4
       )
-      SELECT id, h3_index, name, category, lat, lon, ROUND(distance_meters)::int AS distance_meters
+      SELECT id, h3_index, name, category, lat, lon, phone, website, address, confidence, operating_status, ROUND(distance_meters)::int AS distance_meters
       FROM candidates
       WHERE distance_meters <= $5
       ORDER BY distance_meters ASC
@@ -73,6 +78,11 @@ export async function GET(req: NextRequest) {
       category: r.category,
       lat: Number(r.lat),
       lon: Number(r.lon),
+      phone: r.phone ?? null,
+      website: r.website ?? null,
+      address: r.address ?? null,
+      confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+      operating_status: r.operating_status ?? null,
       distanceMeters: Number(r.distance_meters),
     }));
 

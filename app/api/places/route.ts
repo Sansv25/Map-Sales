@@ -3,15 +3,9 @@ import { cacheLife } from 'next/cache';
 import { getDbPool } from '@/lib/db';
 import { rateLimit } from '@/lib/rateLimit';
 import { MAX_SELECTED_HEX, parseAndValidateH3List } from '@/lib/queryValidation';
+import type { PlaceItem } from '@/lib/routing';
 
-export interface PlaceItem {
-  id: string;
-  h3_index?: string;
-  name: string;
-  category: 'hotel' | 'kuliner' | 'kantor' | 'sekolah' | 'kampus';
-  lat: number;
-  lon: number;
-}
+export type { PlaceItem };
 
 interface PlacesQueryResult {
   places: PlaceItem[];
@@ -21,6 +15,7 @@ interface PlacesQueryResult {
 /**
  * Fetches balanced POI places stratified across all selected H3 cells and categories
  * so dense hotel-heavy hexagons do not starve smaller hexagons or offices/cafes.
+ * Orders by confidence DESC NULLS LAST, md5(id) so sampling does not bias toward 'A' names (C6).
  */
 async function fetchBalancedPlaces(sortedH3Key: string): Promise<PlacesQueryResult> {
   'use cache';
@@ -41,15 +36,20 @@ async function fetchBalancedPlaces(sortedH3Key: string): Promise<PlacesQueryResu
         category,
         lat,
         lon,
+        phone,
+        website,
+        address,
+        confidence,
+        operating_status,
         ROW_NUMBER() OVER (
           PARTITION BY h3_index, category
-          ORDER BY name ASC
+          ORDER BY confidence DESC NULLS LAST, md5(id)
         ) AS cat_rn,
         COUNT(*) OVER () AS total_count
       FROM poi_places
       WHERE h3_index = ANY($1::text[])
     )
-    SELECT id, h3_index, name, category, lat, lon, total_count
+    SELECT id, h3_index, name, category, lat, lon, phone, website, address, confidence, operating_status, total_count
     FROM cat_ranked
     ORDER BY
       cat_rn ASC,
@@ -74,6 +74,11 @@ async function fetchBalancedPlaces(sortedH3Key: string): Promise<PlacesQueryResu
     category: r.category,
     lat: Number(r.lat),
     lon: Number(r.lon),
+    phone: r.phone ?? null,
+    website: r.website ?? null,
+    address: r.address ?? null,
+    confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+    operating_status: r.operating_status ?? null,
   }));
 
   return { places, totalCount };

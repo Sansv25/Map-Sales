@@ -1,8 +1,8 @@
 """
 04_triggers.py
-Extract and categorize POI triggers (kampus, sekolah, kantor, hotel, kuliner)
-from Overture Maps Places theme across Bali.
-Computes trigger_count and trigger_breakdown JSON per H3 hexagon.
+Extract and categorize named POI triggers (kampus, sekolah, kantor, hotel, kuliner)
+from Overture Maps Places theme across Bali using shared overture_utils.iter_places.
+Computes trigger_count and trigger_breakdown JSON per H3 hexagon matching poi_places 1:1.
 Saves: data/hex_triggers.parquet
 """
 
@@ -10,44 +10,92 @@ import re
 import time
 import json
 from collections import defaultdict
-from pathlib import Path
+from typing import Any, Optional
 import pandas as pd
 import overturemaps
 import h3
 
 from config import DATA_DIR, BALI_BBOX_TUPLE, H3_RESOLUTION
+from overture_utils import iter_places
 
-_KAMPUS_RE = re.compile(r"\b(university|college|higher[_\s]education|kampus|vocational)\b")
-_SEKOLAH_RE = re.compile(r"\b(school|elementary|secondary|high[_\s]school|education)\b")
-_KANTOR_RE = re.compile(r"\b(office|corporate|government|bank|financial|coworking|administrative)\b")
-_HOTEL_RE = re.compile(r"\b(hotel|resort|lodging|villa|guest[_\s]house|hostel|inn)\b")
-_KULINER_RE = re.compile(r"\b(restaurant|cafe|food[_\s]and[_\s]drink|bar|coffee|bakery|fast[_\s]food|dining)\b")
+# Explicit exclusion patterns so banks, ATMs, bimbel/specialty courses, and community halls
+# do not inflate formal B2B offices or formal schools (B9).
+_EXCLUDED_EDU_RE = re.compile(
+    r"\b(tutoring|driving|cooking|language|music|art|dance|swimming|martial|sports|specialty|coaching|library|day care|preschool)\b"
+)
+_EXCLUDED_FIN_RE = re.compile(
+    r"\b(atm|bank|credit union|money transfer|financial service)\b"
+)
+_EXCLUDED_OFFICE_NOISE_RE = re.compile(
+    r"\b(doctors office|community center|social or community|military site|police station|political party)\b"
+)
+_HOTEL_EXCL_RE = re.compile(r"\b(hotel supply service|hotel bar)\b")
 
-def categorize_poi(basic_cat, taxonomy):
-    basic = (basic_cat or "").lower()
-    primary = (taxonomy.get("primary") or "").lower() if taxonomy else ""
-    hierarchy = [h.lower() for h in (taxonomy.get("hierarchy") or [])] if taxonomy else []
-    all_terms = " ".join([basic, primary] + hierarchy)
+_KAMPUS_RE = re.compile(
+    r"\b(university|college|higher education|kampus|campus building|medical school)\b"
+)
+_SEKOLAH_RE = re.compile(
+    r"\b(elementary school|middle school|high school|public school|private school|religious school|vocational and technical school|school)\b"
+)
+_KANTOR_RE = re.compile(
+    r"\b(government office|corporate or business office|corporate office|business office|coworking|coworking space|administrative office|post office|law firm|attorney|notary|accountant|accounting|advertising agency|marketing agency|software development|telecommunications company|insurance agency|business consulting|it service and computer repair|architectural designer|architect|property management|travel company)\b"
+)
+_HOTEL_RE = re.compile(
+    r"\b(hotel|resort|lodging|private lodging|holiday rental home|villa|guest house|hostel|bed and breakfast|inn|cottage|lodge|motel|service apartment|campground)\b"
+)
+_KULINER_RE = re.compile(
+    r"\b(restaurant|cafe|food and drink|bar|coffee shop|coffee|bakery|fast food|diner|food truck)\b"
+)
+
+
+def _normalize_term(value: Optional[str]) -> str:
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"[_\-]+", " ", value.lower()).strip()
+
+
+def categorize_poi(basic_cat: Optional[str], taxonomy: Optional[dict[str, Any]]) -> Optional[str]:
+    """Categorize a POI into one of 5 trigger groups using primary/basic Overture taxonomy."""
+    primary = _normalize_term(taxonomy.get("primary") if isinstance(taxonomy, dict) else None)
+    basic = _normalize_term(basic_cat)
+    target = primary or basic
+
+    if not target and isinstance(taxonomy, dict):
+        hierarchy = taxonomy.get("hierarchy") or []
+        if isinstance(hierarchy, list) and hierarchy:
+            target = _normalize_term(hierarchy[-1])
+
+    if not target:
+        return None
 
     # 1. Kampus / Higher Education
-    if _KAMPUS_RE.search(all_terms):
+    if _KAMPUS_RE.search(target):
         return "kampus"
-    # 2. Sekolah
-    if _SEKOLAH_RE.search(all_terms):
+
+    # 2. Sekolah (exclude tutoring/bimbel/specialty courses and generic 'education')
+    if not _EXCLUDED_EDU_RE.search(target) and _SEKOLAH_RE.search(target):
         return "sekolah"
-    # 3. Kantor / Offices & Financial
-    if _KANTOR_RE.search(all_terms):
+
+    # 3. Kantor / B2B & Government Offices (exclude banks, ATMs, clinics, banjar/community halls)
+    if (
+        not (_EXCLUDED_FIN_RE.search(target) or _EXCLUDED_OFFICE_NOISE_RE.search(target))
+        and _KANTOR_RE.search(target)
+    ):
         return "kantor"
+
     # 4. Hotel / Lodging & Villas
-    if _HOTEL_RE.search(all_terms):
+    if not _HOTEL_EXCL_RE.search(target) and _HOTEL_RE.search(target):
         return "hotel"
+
     # 5. Kuliner / Food & Drink
-    if _KULINER_RE.search(all_terms):
+    if _KULINER_RE.search(target):
         return "kuliner"
+
     return None
 
+
 def extract_triggers():
-    print("=== 04_triggers: Extracting POI Triggers from Overture Places ===")
+    print("=== 04_triggers: Extracting Named POI Triggers from Overture Places ===")
     start_time = time.time()
 
     base_hex_file = DATA_DIR / "bali_hex_base.parquet"
@@ -55,6 +103,7 @@ def extract_triggers():
         raise FileNotFoundError(f"Base hexagons not found: {base_hex_file}. Run 01_boundaries.py first.")
 
     df_base = pd.read_parquet(base_hex_file)
+    base_hex_set = set(df_base["h3_index"])
     print(f"Loaded {len(df_base):,} base Bali hexagons.")
 
     bbox = BALI_BBOX_TUPLE
@@ -63,31 +112,38 @@ def extract_triggers():
 
     hex_breakdowns = defaultdict(lambda: {"kampus": 0, "sekolah": 0, "kantor": 0, "hotel": 0, "kuliner": 0})
     category_totals = {"kampus": 0, "sekolah": 0, "kantor": 0, "hotel": 0, "kuliner": 0}
-    total_places = 0
+    seen_ids = set()
+    total_streamed = 0
     matched_triggers = 0
 
     for batch in reader:
-        total_places += len(batch)
-        basics = batch.column("basic_category").to_pylist()
-        taxs = batch.column("taxonomy").to_pylist()
-        bbox_col = batch.column("bbox")
-        xmins = bbox_col.field("xmin").to_numpy()
-        xmaxs = bbox_col.field("xmax").to_numpy()
-        ymins = bbox_col.field("ymin").to_numpy()
-        ymaxs = bbox_col.field("ymax").to_numpy()
+        total_streamed += len(batch)
+        for place in iter_places(batch):
+            name = place["name"]
+            if not name or len(name) <= 1:
+                continue
 
-        lons = (xmins + xmaxs) / 2.0
-        lats = (ymins + ymaxs) / 2.0
+            cat = categorize_poi(place["basic_category"], place["taxonomy"])
+            if not cat:
+                continue
 
-        for b_cat, tax, lat, lon in zip(basics, taxs, lats, lons):
-            cat = categorize_poi(b_cat, tax)
-            if cat:
-                h = h3.latlng_to_cell(lat, lon, H3_RESOLUTION)
-                hex_breakdowns[h][cat] += 1
-                category_totals[cat] += 1
-                matched_triggers += 1
+            h = h3.latlng_to_cell(place["lat"], place["lon"], H3_RESOLUTION)
+            if h not in base_hex_set:
+                continue
 
-    print(f"Streaming complete: {matched_triggers:,} triggers identified out of {total_places:,} places in {time.time() - start_time:.1f}s.")
+            pid = place["id"]
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+
+            hex_breakdowns[h][cat] += 1
+            category_totals[cat] += 1
+            matched_triggers += 1
+
+    print(
+        f"Streaming complete: {matched_triggers:,} valid named triggers inside Bali hexes "
+        f"(streamed {total_streamed:,} bbox rows) in {time.time() - start_time:.1f}s."
+    )
 
     # Build results for each hexagon
     results = []
@@ -102,10 +158,10 @@ def extract_triggers():
 
     df_result = pd.DataFrame(results)
     output_parquet = DATA_DIR / "hex_triggers.parquet"
-    df_result.to_parquet(output_parquet)
+    df_result.to_parquet(output_parquet, index=False)
 
     print("\n--- Summary 04_triggers ---")
-    print(f"Category counts across Bali:")
+    print("Category counts across Bali:")
     for cat, count in category_totals.items():
         print(f"  - {cat.capitalize()}: {count:,}")
     print(f"Total POI triggers: {matched_triggers:,}")
@@ -113,6 +169,7 @@ def extract_triggers():
     print(f"Max triggers in a single hex: {df_result['trigger_count'].max():,}")
     print(f"Saved: {output_parquet}")
     print("---------------------------\n")
+
 
 if __name__ == "__main__":
     extract_triggers()

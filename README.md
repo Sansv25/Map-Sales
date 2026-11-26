@@ -107,6 +107,36 @@ Buka [http://localhost:3000](http://localhost:3000).
 
 ---
 
+## 🛠️ Menjalankan Pipeline Data (Python)
+
+Jika ingin memperbarui dataset hexagon dan POI dari sumber asli Overture Maps, WorldPop, geoBoundaries, dan Ookla:
+
+1. **Prasyarat & Dependensi:**
+   - Python **3.11+**
+   - Install paket geospasial:
+     ```bash
+     pip install -r requirements.txt
+     ```
+2. **Environment Variabel Tambahan (`.env.local`):**
+   - `DATABASE_URL_ADMIN`: Koneksi writer (`postgres`) Supabase di port 5432 untuk skrip `07_load_supabase.py` dan `10_load_places_supabase.py`.
+   - `OOKLA_YEAR` / `OOKLA_QUARTER` *(opsional)*: Paksa kuartal Ookla tertentu; bila kosong, `05_ookla.py` otomatis mencari kuartal terbaru yang tersedia di S3.
+   - `APP_REVALIDATE_URL` & `REVALIDATE_SECRET` *(opsional)*: Memicu `POST /api/revalidate` otomatis setelah `07_load_supabase.py` selesai memperbarui database.
+3. **Urutan Eksekusi Standar:**
+   Gunakan orkestrator [`pipeline/run_all.py`](pipeline/run_all.py) agar urutan dependensi antar-skrip tidak tertukar (skrip `06` membutuhkan keluaran `08`):
+   ```bash
+   python pipeline/run_all.py
+   # Atau jalankan subset tertentu, misal hanya langkah 04 hingga 06:
+   python pipeline/run_all.py --from 04 --to 06
+   ```
+   Urutan penuh: `01_boundaries` -> `02_buildings` -> `03_population` -> `04_triggers` -> `05_ookla` -> `08_pln_infrastructure` -> `06_build_hex` -> `07_load_supabase` -> `09_extract_places_detail` -> `10_load_places_supabase`.
+4. **Keluaran & Estimasi Unduhan:**
+   - Seluruh file antara & hasil olahan (`.parquet` / `.geojson`) tersimpan di folder lokal [`data/`](data/) *(tidak di-commit ke git)*, sedangkan fallback ringan untuk aplikasi web diperbarui di [`data-fallback/bali_hexes.compact.json`](data-fallback/bali_hexes.compact.json) (`~1,74 MB`).
+   - Estimasi pembacaan data jarak jauh (area bbox Bali): Overture Places streaming sekitar `125.415` baris mentah dalam ~`37 detik`; Ookla Open Data `2026 Q3` file Parquet global berukuran `348,2 MB` (fixed) & `~180,9 MB` (mobile) yang dibaca secara parsial via DuckDB `httpfs` dengan filter `quadkey LIKE '310102%'`.
+5. **Invalidasi Cache Setelah Upload ke Supabase:**
+   Jika `APP_REVALIDATE_URL` dan `REVALIDATE_SECRET` diset, `07_load_supabase.py` memanggil `POST /api/revalidate` secara otomatis agar server Next.js langsung menyajikan data terbaru tanpa menunggu TTL cache habis.
+
+---
+
 ## ⚖️ Atribusi & Lisensi Data
 
 - **Peta & Basemap**: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) & [OpenFreeMap](https://openfreemap.org/).

@@ -2,7 +2,14 @@
 // Unit tests for scoring, rankings, routing, XSS sanitization, chat guard, and query validation.
 
 import assert from 'node:assert';
-import { calculateHexScore, calculateAreaRankings } from '../lib/scoring.ts';
+import {
+  calculateHexScore,
+  calculateAreaRankings,
+  quantile,
+  computeScoreThresholds,
+  getScoreBadge,
+  getScoreColor,
+} from '../lib/scoring.ts';
 import {
   haversineKm,
   selectDiverseCandidates,
@@ -305,5 +312,33 @@ assert.strictEqual(scoreBuildingOnly, 90.0);
 assert.strictEqual(scorePopulationOnly, 20.0);
 assert.notStrictEqual(scoreBuildingOnly, scorePopulationOnly, 'Selected hex score must update dynamically with weights');
 console.log('✓ compactToFeatureCollection H3 ring & dynamic weight score recalculation passed');
+
+// 14. Test quantile function, strictly ascending stops, and quantile-calibrated badges/colors (B6)
+assert.strictEqual(quantile([10, 20, 30, 40, 50], 0.5), 30);
+assert.strictEqual(quantile([10, 20], 0.25), 12.5);
+const skewedScores = [15, 22, 28, 31, 35, 38, 42, 46, 51, 55, 60, 68, 74, 82, 91];
+const thresholds = computeScoreThresholds(skewedScores);
+for (let i = 2; i < thresholds.stops.length; i += 2) {
+  assert(
+    Number(thresholds.stops[i]) > Number(thresholds.stops[i - 2]),
+    `Color stop ${thresholds.stops[i]} must strictly exceed ${thresholds.stops[i - 2]}`
+  );
+}
+assert.strictEqual(getScoreBadge(thresholds.p95, false, thresholds).label, 'Sangat Tinggi (P1)');
+assert.strictEqual(getScoreBadge(thresholds.p80, false, thresholds).label, 'Tinggi (P2)');
+assert.strictEqual(getScoreBadge(thresholds.p50, false, thresholds).label, 'Sedang (P3)');
+assert.strictEqual(getScoreBadge(thresholds.p50 - 0.1, false, thresholds).label, 'Rendah');
+assert.strictEqual(getScoreBadge(99, true, thresholds).label, 'Di Luar Target (<10 bgn)');
+assert.strictEqual(getScoreColor(thresholds.p95, false, thresholds), '#dc2626');
+
+// Identical-score edge case must still produce strictly ascending MapLibre stops
+const flatThresholds = computeScoreThresholds([50, 50, 50, 50]);
+for (let i = 2; i < flatThresholds.stops.length; i += 2) {
+  assert(
+    Number(flatThresholds.stops[i]) > Number(flatThresholds.stops[i - 2]),
+    'Flat score thresholds must remain strictly ascending'
+  );
+}
+console.log('✓ quantile thresholds & strictly ascending MapLibre color stops passed');
 
 console.log('\nAll unit tests passed successfully!');

@@ -42,13 +42,17 @@ export function scoreExpression(w: ScoringWeights): ExpressionSpecification {
 }
 
 /**
- * Builds a complete MapLibre fill-color expression using scoreExpression(weights).
+ * Builds a complete MapLibre fill-color expression using scoreExpression(weights)
+ * and quantile-calibrated color stops.
  */
-export function fillColorExpression(w: ScoringWeights): ExpressionSpecification {
+export function fillColorExpression(
+  w: ScoringWeights,
+  colorStops: (number | string)[] = SCORE_COLOR_STOPS
+): ExpressionSpecification {
   return [
     'case',
     ['==', ['get', 'excluded'], true],
     '#cbd5e1',
-    ['interpolate', ['linear'], scoreExpression(w), ...SCORE_COLOR_STOPS],
+    ['interpolate', ['linear'], scoreExpression(w), ...colorStops],
   ] as ExpressionSpecification;
 }

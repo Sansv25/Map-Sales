@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { AreaRankingItem, getScoreColor } from '@/lib/scoring';
+import { AreaRankingItem, ScoreThresholds, getScoreColor } from '@/lib/scoring';
 import { Trophy, Search, Download, ChevronRight, X, MapPin } from 'lucide-react';
 
 interface RankingTableProps {
   rankings: AreaRankingItem[];
+  scoreThresholds?: ScoreThresholds;
   selectedKabupaten: string;
   onSelectArea: (area: AreaRankingItem) => void;
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface RankingTableProps {
 
 export default function RankingTable({
   rankings,
+  scoreThresholds,
   selectedKabupaten,
   onSelectArea,
   isOpen,
@@ -137,7 +139,7 @@ export default function RankingTable({
           </div>
         ) : (
           filtered.map((item) => {
-            const color = getScoreColor(item.avgScore);
+            const color = getScoreColor(item.avgScore, false, scoreThresholds);
             return (
               <div
                 key={`${item.kabupaten}_${item.kecamatan}`}

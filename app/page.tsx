@@ -9,7 +9,13 @@ import FooterAttribution from '@/components/FooterAttribution';
 import WeightPanel from '@/components/WeightPanel';
 import RankingTable from '@/components/RankingTable';
 import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
-import { DEFAULT_SCORING_WEIGHTS, calculateHexScore, calculateAreaRankings, AreaRankingItem } from '@/lib/scoring';
+import {
+  DEFAULT_SCORING_WEIGHTS,
+  calculateHexScore,
+  calculateAreaRankings,
+  computeScoreThresholds,
+  AreaRankingItem,
+} from '@/lib/scoring';
 import { CompactHexPayload, compactToFeatureCollection } from '@/lib/hexData';
 import { OrderedStop, PlaceItem } from '@/lib/routing';
 import { Loader2, AlertTriangle, RefreshCw, Sliders, Trophy, Map as MapIcon, Eye, Route, LocateFixed } from 'lucide-react';
@@ -237,6 +243,15 @@ export default function Home() {
     [selectedIds, featureById]
   );
 
+  // Quantile thresholds & color stops computed dynamically across active hexagons
+  const scoreThresholds = useMemo(() => {
+    if (!computedData) return undefined;
+    const activeScores = computedData.features
+      .filter((f) => !f.properties.excluded)
+      .map((f) => f.properties.score ?? 0);
+    return computeScoreThresholds(activeScores);
+  }, [computedData]);
+
   // Recalculate Area Rankings instantly on client
   const areaRankings = useMemo(() => {
     if (!computedData) return [];
@@ -406,6 +421,7 @@ export default function Home() {
         <Map
           data={data}
           weights={weights}
+          colorStops={scoreThresholds?.stops}
           selectedHexes={selectedHexes}
           onToggleSelectHex={handleToggleSelectHex}
           onClearSelection={handleClearAllHexes}
@@ -521,6 +537,7 @@ export default function Home() {
         {/* Area Ranking Table Panel Drawer & CSV Export */}
         <RankingTable
           rankings={areaRankings}
+          scoreThresholds={scoreThresholds}
           selectedKabupaten={selectedKabupaten}
           onSelectArea={handleSelectArea}
           isOpen={isRankingTableOpen}
@@ -528,7 +545,7 @@ export default function Home() {
         />
 
         {/* Floating Legend (Collapsed by default to avoid overlapping scale) */}
-        <Legend />
+        <Legend thresholds={scoreThresholds} />
 
         {/* Unified Right Sidebar: Workspace (Metrik + Tempat Riil + Bot ICONNET Canvassing Route) */}
         <HexDetail

@@ -2,15 +2,27 @@
 
 import { useState } from 'react';
 import { Layers, ChevronDown, ChevronUp } from 'lucide-react';
+import type { ScoreThresholds } from '@/lib/scoring';
 
-export default function Legend() {
+interface LegendProps {
+  thresholds?: ScoreThresholds;
+}
+
+export default function Legend({ thresholds }: LegendProps) {
   const [collapsed, setCollapsed] = useState(true);
 
+  const p95 = thresholds?.p95 ?? 80;
+  const p80 = thresholds?.p80 ?? 65;
+  const p50 = thresholds?.p50 ?? 50;
+
+  const fmt = (n: number) => n.toFixed(1);
+  const below = (n: number) => Math.max(0, Math.round((n - 0.1) * 10) / 10).toFixed(1);
+
   const legendItems = [
-    { range: '85 – 100', label: 'Sangat Tinggi (P1)', color: '#dc2626' },
-    { range: '70 – 84', label: 'Tinggi (P2)', color: '#ea580c' },
-    { range: '50 – 69', label: 'Sedang (P3)', color: '#eab308' },
-    { range: '< 50', label: 'Rendah', color: '#10b981' },
+    { range: `≥ ${fmt(p95)}`, label: 'Sangat Tinggi (P1 · Top 5%)', color: '#dc2626' },
+    { range: `${fmt(p80)} – ${below(p95)}`, label: 'Tinggi (P2 · Top 20%)', color: '#ea580c' },
+    { range: `${fmt(p50)} – ${below(p80)}`, label: 'Sedang (P3 · ≥ Median)', color: '#eab308' },
+    { range: `< ${fmt(p50)}`, label: 'Rendah', color: '#10b981' },
     { range: 'Abu-abu', label: 'Di Luar Target (<10 bgn)', color: '#cbd5e1' },
   ];
 

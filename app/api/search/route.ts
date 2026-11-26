@@ -19,11 +19,12 @@ async function searchPlacesInDb(normalizedQuery: string): Promise<PlaceItem[]> {
   const prefixPattern = `${escaped}%`;
 
   const query = `
-    SELECT id, h3_index, name, category, lat, lon
+    SELECT id, h3_index, name, category, lat, lon, phone, website, address, confidence, operating_status
     FROM poi_places
     WHERE name ILIKE $1
     ORDER BY
       CASE WHEN name ILIKE $2 THEN 0 ELSE 1 END,
+      confidence DESC NULLS LAST,
       CASE category
         WHEN 'hotel' THEN 1
         WHEN 'kantor' THEN 2
@@ -43,6 +44,11 @@ async function searchPlacesInDb(normalizedQuery: string): Promise<PlaceItem[]> {
     category: r.category,
     lat: Number(r.lat),
     lon: Number(r.lon),
+    phone: r.phone ?? null,
+    website: r.website ?? null,
+    address: r.address ?? null,
+    confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+    operating_status: r.operating_status ?? null,
   }));
 }
 
