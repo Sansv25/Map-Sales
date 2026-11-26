@@ -63,7 +63,7 @@ $$\text{Skor} = \left( \sum (\text{bobot} \times \text{komponen}) \right) \times
 ## 🚀 Memulai (Local Development)
 
 ### 1. Prasyarat
-- Node.js v20+ atau v22+
+- Node.js v22.6+ (dibutuhkan untuk flag `--experimental-strip-types` pada `npm test`)
 - Python 3.11+ (opsional jika menjalankan ulang pipeline data)
 - Akun Supabase (dengan ekstensi `postgis` & `pg_trgm`)
 
