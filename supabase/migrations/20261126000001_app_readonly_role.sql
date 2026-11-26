@@ -16,6 +16,14 @@ GRANT USAGE ON SCHEMA public TO app_readonly;
 GRANT SELECT ON public.hex_scores, public.poi_places TO app_readonly;
 GRANT EXECUTE ON FUNCTION public.get_hexes_geojson() TO app_readonly;
 
+-- Allow postgres role to SET ROLE app_readonly in verification scripts when on Supabase PG15+
+DO $$
+BEGIN
+  EXECUTE 'GRANT app_readonly TO postgres';
+EXCEPTION WHEN others THEN
+  NULL;
+END $$;
+
 -- RLS policies for app_readonly (RLS is enabled on both tables)
 DROP POLICY IF EXISTS "app_readonly read hex_scores" ON public.hex_scores;
 CREATE POLICY "app_readonly read hex_scores"
