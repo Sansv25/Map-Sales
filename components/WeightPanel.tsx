@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Sliders, RotateCcw, Building2, Users, Flame, Wifi, X, Info, Zap, Coins } from 'lucide-react';
 import { ScoringWeights } from '@/lib/types';
-import { DEFAULT_SCORING_WEIGHTS } from '@/lib/scoring';
+import { DEFAULT_SCORING_WEIGHTS, OOKLA_ENABLED } from '@/lib/scoring';
 import { COMPONENT_INFO, ComponentInfoItem } from '@/lib/componentInfo';
 
 interface WeightPanelProps {
@@ -21,51 +21,33 @@ const STRATEGY_PRESETS: {
   {
     id: 'balanced',
     label: '⚖️ Seimbang',
-    weights: {
-      building: 0.25,
-      population: 0.20,
-      trigger: 0.20,
-      internet_gap: 0.15,
-      pln: 0.10,
-      economy: 0.10,
-    },
+    weights: { ...DEFAULT_SCORING_WEIGHTS, pln: DEFAULT_SCORING_WEIGHTS.pln ?? 0.1, economy: DEFAULT_SCORING_WEIGHTS.economy ?? 0.1 },
   },
   {
     id: 'residential',
     label: '🏠 Perumahan',
-    weights: {
-      building: 0.35,
-      population: 0.35,
-      trigger: 0.05,
-      internet_gap: 0.05,
-      pln: 0.20,
-      economy: 0.0,
-    },
+    weights: OOKLA_ENABLED
+      ? { building: 0.35, population: 0.35, trigger: 0.05, internet_gap: 0.05, pln: 0.20, economy: 0.0 }
+      : { building: 0.35, population: 0.35, trigger: 0.08, internet_gap: 0.0, pln: 0.22, economy: 0.0 },
   },
   {
     id: 'b2b',
     label: '🏨 Villa & Bisnis',
-    weights: {
-      building: 0.20,
-      population: 0.05,
-      trigger: 0.35,
-      internet_gap: 0.05,
-      pln: 0.10,
-      economy: 0.25,
-    },
+    weights: OOKLA_ENABLED
+      ? { building: 0.20, population: 0.05, trigger: 0.35, internet_gap: 0.05, pln: 0.10, economy: 0.25 }
+      : { building: 0.20, population: 0.08, trigger: 0.37, internet_gap: 0.0, pln: 0.10, economy: 0.25 },
   },
-  {
-    id: 'blankspot',
-    label: '📡 Blank Spot',
-    weights: {
-      building: 0.20,
-      population: 0.25,
-      trigger: 0.0,
-      internet_gap: 0.45,
-      pln: 0.10,
-      economy: 0.0,
-    },
-  },
+  OOKLA_ENABLED
+    ? {
+        id: 'blankspot',
+        label: '📡 Blank Spot',
+        weights: { building: 0.20, population: 0.25, trigger: 0.0, internet_gap: 0.45, pln: 0.10, economy: 0.0 },
+      }
+    : {
+        id: 'plncorridor',
+        label: '⚡ Jalur PLN Padat',
+        weights: { building: 0.30, population: 0.25, trigger: 0.10, internet_gap: 0.0, pln: 0.30, economy: 0.05 },
+      },
 ];
 
 export default function WeightPanel({
@@ -81,7 +63,7 @@ export default function WeightPanel({
   const wBuilding = weights.building;
   const wPopulation = weights.population;
   const wTrigger = weights.trigger;
-  const wGap = weights.internet_gap;
+  const wGap = OOKLA_ENABLED ? weights.internet_gap : 0;
   const wPln = weights.pln ?? 0.10;
   const wEconomy = weights.economy ?? 0.10;
 
@@ -92,8 +74,10 @@ export default function WeightPanel({
   const pPct = Math.round((wPopulation / norm) * 100);
   const tPct = Math.round((wTrigger / norm) * 100);
   const plnPct = Math.round((wPln / norm) * 100);
-  const ecoPct = Math.round((wEconomy / norm) * 100);
-  const iPct = Math.max(0, 100 - (bPct + pPct + tPct + plnPct + ecoPct));
+  const ecoPct = OOKLA_ENABLED
+    ? Math.round((wEconomy / norm) * 100)
+    : Math.max(0, 100 - (bPct + pPct + tPct + plnPct));
+  const iPct = OOKLA_ENABLED ? Math.max(0, 100 - (bPct + pPct + tPct + plnPct + ecoPct)) : 0;
 
   const handleSliderChange = (key: keyof ScoringWeights, val: number) => {
     const targetFrac = Math.min(1, Math.max(0, val / 100));
@@ -101,18 +85,19 @@ export default function WeightPanel({
       building: wBuilding,
       population: wPopulation,
       trigger: wTrigger,
-      internet_gap: wGap,
+      internet_gap: OOKLA_ENABLED ? wGap : 0,
       pln: wPln,
       economy: wEconomy,
     };
 
     const otherKeys = (Object.keys(currentWeights) as (keyof ScoringWeights)[]).filter(
-      (k) => k !== key
+      (k) => k !== key && (OOKLA_ENABLED || k !== 'internet_gap')
     );
     const otherSum = otherKeys.reduce((acc, k) => acc + currentWeights[k], 0);
     const remaining = Math.max(0, 1 - targetFrac);
 
     const updated = { ...currentWeights, [key]: targetFrac };
+    if (!OOKLA_ENABLED) updated.internet_gap = 0;
     for (const ok of otherKeys) {
       updated[ok] =
         otherSum > 0
@@ -155,7 +140,9 @@ export default function WeightPanel({
       <div className="flex items-center justify-between pb-2 border-b border-slate-100">
         <div className="flex items-center gap-1.5">
           <Sliders className="w-4 h-4 text-cyan-600" />
-          <h3 className="text-xs sm:text-sm font-bold text-slate-900">Pengaturan Bobot Skor (6 Data Layer)</h3>
+          <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+            Pengaturan Bobot Skor ({OOKLA_ENABLED ? '6' : '5'} Data Layer)
+          </h3>
         </div>
         <button
           onClick={onClose}
@@ -356,37 +343,39 @@ export default function WeightPanel({
           {activeInfo === 'economy' && renderSmallInfo(COMPONENT_INFO.economy)}
         </div>
 
-        {/* 6. Celah Kualitas Internet */}
-        <div className="space-y-1">
-          <div className="flex justify-between items-center text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="flex items-center gap-1.5 text-slate-700 font-semibold text-[11px]">
-                <Wifi className="w-3.5 h-3.5 text-purple-600" /> Celah Internet (Ookla)
-              </span>
-              <button
-                type="button"
-                onClick={() => toggleInfo('internet_gap')}
-                className={`p-0.5 rounded-full transition-colors ${
-                  activeInfo === 'internet_gap' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-purple-600'
-                }`}
-                title="Info Sumber Data"
-              >
-                <Info className="w-3 h-3" />
-              </button>
+        {/* 6. Celah Kualitas Internet (hanya tampil jika OOKLA_ENABLED) */}
+        {OOKLA_ENABLED && (
+          <div className="space-y-1">
+            <div className="flex justify-between items-center text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 text-slate-700 font-semibold text-[11px]">
+                  <Wifi className="w-3.5 h-3.5 text-purple-600" /> Celah Internet (Ookla)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleInfo('internet_gap')}
+                  className={`p-0.5 rounded-full transition-colors ${
+                    activeInfo === 'internet_gap' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-purple-600'
+                  }`}
+                  title="Info Sumber Data"
+                >
+                  <Info className="w-3 h-3" />
+                </button>
+              </div>
+              <span className="font-bold text-purple-700 text-xs">{iPct}%</span>
             </div>
-            <span className="font-bold text-purple-700 text-xs">{iPct}%</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value={iPct}
+              onChange={(e) => handleSliderChange('internet_gap', Number(e.target.value))}
+              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-purple-600"
+            />
+            {activeInfo === 'internet_gap' && renderSmallInfo(COMPONENT_INFO.internet_gap)}
           </div>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="5"
-            value={iPct}
-            onChange={(e) => handleSliderChange('internet_gap', Number(e.target.value))}
-            className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-purple-600"
-          />
-          {activeInfo === 'internet_gap' && renderSmallInfo(COMPONENT_INFO.internet_gap)}
-        </div>
+        )}
       </div>
 
       <div className="pt-2 border-t border-slate-100 flex items-center justify-between">

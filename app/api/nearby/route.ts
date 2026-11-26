@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbPool } from '@/lib/db';
+import { rateLimit } from '@/lib/rateLimit';
 import type { PlaceItem } from '@/lib/routing';
 
 export interface NearbyPlaceItem extends PlaceItem {
@@ -7,6 +8,9 @@ export interface NearbyPlaceItem extends PlaceItem {
 }
 
 export async function GET(req: NextRequest) {
+  const limited = await rateLimit(req, 'nearby', 30, '1 m');
+  if (limited) return limited;
+
   const latStr = req.nextUrl.searchParams.get('lat');
   const lonStr = req.nextUrl.searchParams.get('lon');
   const radiusStr = req.nextUrl.searchParams.get('radius');

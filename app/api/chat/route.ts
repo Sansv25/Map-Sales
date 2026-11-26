@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
-
-interface ChatMessage {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-}
+import { sanitizeMessages, SafeMessage } from '@/lib/chatGuard';
+import { rateLimit } from '@/lib/rateLimit';
+import { OOKLA_ENABLED } from '@/lib/scoring';
 
 interface PlaceItem {
   id: string;
@@ -40,7 +38,7 @@ interface OrderedStopContext extends PlaceItem {
 }
 
 interface RequestBody {
-  messages: ChatMessage[];
+  messages?: SafeMessage[];
   contextHex?: HexContextItem | null;
   contextHexes?: HexContextItem[];
   places?: PlaceItem[];
@@ -48,63 +46,93 @@ interface RequestBody {
   routeInfo?: { totalDistanceKm: number; estimatedDurationMin: number } | null;
 }
 
+const cleanName = (s: unknown) => (typeof s === 'string' ? s.slice(0, 120) : '');
+
 export async function POST(req: Request) {
+  const limited = await rateLimit(req, 'chat', 10, '1 m');
+  if (limited) return limited;
+
   try {
     const apiKey = process.env.NVIDIA_API_KEY;
     const model = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-bolt-e4b';
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: 'NVIDIA_API_KEY belum dikonfigurasi di server.' },
-        { status: 500 }
+        { error: 'Bot AI belum dikonfigurasi di server.' },
+        { status: 503 }
       );
     }
 
-    const body: RequestBody = await req.json();
-    const { messages, contextHex, contextHexes, places, routeStops, routeInfo } = body;
-    const safeMessages = Array.isArray(messages) ? messages.slice(-12) : [];
+    const rawBody = await req.text();
+    if (rawBody.length > 50_000) {
+      return NextResponse.json({ error: 'Permintaan terlalu besar' }, { status: 413 });
+    }
 
-    // Consolidate selected hexagons (support array of up to 5 hexagons or single)
-    const activeHexes: HexContextItem[] = contextHexes && contextHexes.length > 0
-      ? contextHexes
-      : contextHex ? [contextHex] : [];
+    let body: RequestBody;
+    try {
+      body = JSON.parse(rawBody) as RequestBody;
+    } catch {
+      return NextResponse.json({ error: 'Format JSON tidak valid' }, { status: 400 });
+    }
 
-    // Build context-aware prompt about selected area & places
+    const safeMessages = sanitizeMessages(body.messages);
+    if (safeMessages.length === 0 || safeMessages[safeMessages.length - 1].role !== 'user') {
+      return NextResponse.json(
+        { error: 'Pesan pengguna wajib diisi' },
+        { status: 400 }
+      );
+    }
+
+    const rawHexes = Array.isArray(body.contextHexes) && body.contextHexes.length > 0
+      ? body.contextHexes
+      : body.contextHex
+      ? [body.contextHex]
+      : [];
+    const activeHexes = rawHexes.slice(0, 5);
+    const cappedPlaces = Array.isArray(body.places) ? body.places.slice(0, 30) : [];
+    const cappedStops = Array.isArray(body.routeStops) ? body.routeStops.slice(0, 20) : [];
+    const routeInfo = body.routeInfo ?? null;
+
     let contextPrompt = '';
     if (activeHexes.length > 0) {
       const hexSummaries = activeHexes.map((h, i) => {
         const tbStr = h.trigger_breakdown
           ? Object.entries(h.trigger_breakdown)
               .filter(([, count]) => count > 0)
-              .map(([cat, count]) => `${count} ${cat}`)
+              .map(([cat, count]) => `${count} ${cleanName(cat)}`)
               .join(', ')
           : 'Umum';
 
-        const speedStr = h.ookla_avg_down_kbps
-          ? `${(h.ookla_avg_down_kbps / 1000).toFixed(1)} Mbps`
-          : 'Netral (minim data)';
+        const speedPart = OOKLA_ENABLED
+          ? ` | Kecepatan Internet Eksisting: ${
+              h.ookla_avg_down_kbps ? `${(h.ookla_avg_down_kbps / 1000).toFixed(1)} Mbps` : 'Netral (minim data)'
+            }`
+          : '';
 
-        return `Hexagon ${i + 1} (${h.kecamatan || 'Bali'}, ${h.kabupaten || ''} - ID: ${h.h3_index}):
+        return `Hexagon ${i + 1} (${cleanName(h.kecamatan) || 'Bali'}, ${cleanName(h.kabupaten)} - ID: ${cleanName(h.h3_index)}):
 - Skor Potensi: ${h.score ?? '—'} / 100
-- Bangunan: ${h.building_count.toLocaleString('id-ID')} unit | Penduduk: ${Math.round(h.population).toLocaleString('id-ID')} jiwa
-- Fasilitas Pemicu (POI): ${h.trigger_count} (${tbStr})
-- Tiang Listrik PLN: ${h.pln_infra_count ?? 0} aset | Kecepatan Internet Eksisting: ${speedStr}`;
+- Bangunan: ${Number(h.building_count || 0).toLocaleString('id-ID')} unit | Penduduk: ${Math.round(Number(h.population || 0)).toLocaleString('id-ID')} jiwa
+- Fasilitas Pemicu (POI): ${Number(h.trigger_count || 0)} (${tbStr})
+- Aset Infrastruktur PLN: ${Number(h.pln_infra_count ?? 0)} aset${speedPart}`;
       }).join('\n\n');
 
       let routeContext = '';
-      if (routeStops && routeStops.length > 0) {
-        const stopLines = routeStops.map((s) => {
+      if (cappedStops.length > 0) {
+        const stopLines = cappedStops.map((s) => {
           const legStr = s.legDistanceKm !== undefined ? ` | +${s.legDistanceKm}km (${s.legDurationMin} mnt)` : '';
-          return `- Stop ${s.stopNumber}: ${s.name} [${s.category}] (${s.timeWindow || 'Fleksibel'}${legStr})`;
+          return `- Stop ${s.stopNumber}: ${cleanName(s.name)} [${cleanName(s.category)}] (${cleanName(s.timeWindow) || 'Fleksibel'}${legStr})`;
         }).join('\n');
-        const distInfo = routeInfo ? `Total ${routeInfo.totalDistanceKm} km, ~${routeInfo.estimatedDurationMin} menit berkendara.` : '';
+        const distInfo = routeInfo
+          ? `Total ${routeInfo.totalDistanceKm} km, ~${routeInfo.estimatedDurationMin} menit berkendara.`
+          : '';
         routeContext = `\n[URUTAN GARIS RUTE GPS AKTIF DI PETA] (${distInfo}):\n${stopLines}`;
       }
 
-      const placeSample = places && places.length > 0 && (!routeStops || routeStops.length === 0)
-        ? `\nDaftar Tempat Usaha Terdeteksi di Area Terpilih (${places.length} tempat):\n` +
-          places.slice(0, 30).map((p, idx) => `${idx + 1}. ${p.name} [Kategori: ${p.category}] (GPS: ${p.lat}, ${p.lon})`).join('\n') +
-          (places.length > 30 ? `\n...dan ${places.length - 30} tempat usaha lainnya di area ini.` : '')
+      const placeSample = cappedPlaces.length > 0 && cappedStops.length === 0
+        ? `\nDaftar Tempat Usaha Terdeteksi di Area Terpilih (${cappedPlaces.length} tempat):\n` +
+          cappedPlaces
+            .map((p, idx) => `${idx + 1}. ${cleanName(p.name)} [Kategori: ${cleanName(p.category)}] (GPS: ${p.lat}, ${p.lon})`)
+            .join('\n')
         : '';
 
       contextPrompt = `
@@ -114,13 +142,13 @@ ${hexSummaries}
 ${routeContext}
 ${placeSample}
 
-Gunakan data rute geografis, urutan Stop GPS aktif, nama tempat riil, dan koridor jalan di atas untuk merancang strategi kunjungan canvassing yang terstruktur, logis, dan efisien!`;
+Gunakan data rute geografis, urutan Stop GPS aktif, dan nama tempat riil di atas untuk merancang strategi kunjungan canvassing yang terstruktur, logis, dan efisien!`;
     }
 
     const systemPrompt = `Kamu adalah "Bot ICONNET", AI Perencana Rute & Strategi Canvassing Lapangan profesional untuk produk internet fiber ICONNET (PLN Icon Plus) di seluruh wilayah Provinsi Bali.
 
 FOKUS UTAMA & PERANMU:
-Sales lapangan ICONNET adalah tenaga penjual profesional yang SUDAH SANGAT PAHAM cara berbicara dan bernegosiasi. MEREKA TIDAK MEMBUTUHKAN SKRIP KATA-KATA. 
+Sales lapangan ICONNET adalah tenaga penjual profesional yang SUDAH SANGAT PAHAM cara berbicara dan bernegosiasi. MEREKA TIDAK MEMBUTUHKAN SKRIP KATA-KATA.
 Fokus utamamu adalah:
 1. **PERENCANAAN RUTE CANVASSING HARIAN (Door-to-Door Route Optimization):**
    - Mengelompokkan titik kunjungan secara sekuensial (Stop 1, Stop 2, Stop 3, dst.) agar sales tidak bolak-balik (anti-zigzag).
@@ -133,8 +161,8 @@ Fokus utamamu adalah:
    - Kafe / Ruko: Paket 35-50 Mbps (Kasir POS, QRIS, WiFi Pengunjung).
    - Perkantoran / Usaha: Paket 50-100 Mbps (Operasional kerja & Cloud).
    - Villa / Hotel: Paket 100 Mbps (WiFi Tamu & CCTV).
-3. **EFISIENSI JALUR TIANG LISTRIK PLN:**
-   - Arahkan rute menyusuri koridor jalan utama dan tiang PLN yang sudah ada agar pemasangan kabel drop-core fiber lebih cepat dan mudah disetujui.
+3. **INDIKATOR INFRASTRUKTUR PLN:**
+   - Gunakan jumlah aset PLN per hexagon hanya sebagai indikator kesiapan infrastruktur. Jangan menyebut lokasi tiang tertentu karena koordinat tiang tidak tersedia.
 
 PEDOMAN FORMAT TEKS (SANGAT PENTING):
 - Buat rencana rute dengan format tabel atau poin bernomor yang sangat rapi dan mudah dibaca di layar HP saat berkendara/berjalan.
@@ -145,7 +173,7 @@ PEDOMAN FORMAT TEKS (SANGAT PENTING):
 ${contextPrompt}`;
 
     const apiMessages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system' as const, content: systemPrompt },
       ...safeMessages,
     ];
 
@@ -155,6 +183,7 @@ ${contextPrompt}`;
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         model,
         messages: apiMessages,
@@ -166,11 +195,11 @@ ${contextPrompt}`;
     });
 
     if (!resp.ok) {
-      const errText = await resp.text();
-      console.error('NVIDIA API Error:', resp.status, errText);
+      const errPreview = (await resp.text()).slice(0, 500);
+      console.error('NVIDIA API Error:', resp.status, errPreview);
       return NextResponse.json(
-        { error: `Gagal memanggil model AI (${resp.status}): ${errText}` },
-        { status: resp.status }
+        { error: 'Bot AI sedang tidak tersedia. Coba lagi nanti.' },
+        { status: 502 }
       );
     }
 
@@ -181,7 +210,7 @@ ${contextPrompt}`;
   } catch (err) {
     console.error('Chat API Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Internal Server Error' },
+      { error: 'Bot AI sedang tidak tersedia. Coba lagi nanti.' },
       { status: 500 }
     );
   }

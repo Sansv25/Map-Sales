@@ -1,6 +1,7 @@
 'use client';
 
 import { Info } from 'lucide-react';
+import { OOKLA_ENABLED } from '@/lib/scoring';
 
 export default function FooterAttribution() {
   return (
@@ -9,7 +10,7 @@ export default function FooterAttribution() {
         <div className="flex items-center gap-2 text-slate-300">
           <Info className="w-4 h-4 text-amber-400 shrink-0" />
           <p className="text-[11px] leading-tight">
-            <strong className="text-amber-300">Peta Peluang ICONNET:</strong> Skor adalah <strong>estimasi potensi</strong> (bukan data pemakaian asli), dihitung dari 6 layer data terbuka + batas wilayah resmi.
+            <strong className="text-amber-300">Peta Peluang ICONNET:</strong> Skor adalah <strong>estimasi potensi</strong> (bukan data pemakaian asli), dihitung dari {OOKLA_ENABLED ? 6 : 5} layer data terbuka + batas wilayah resmi.
           </p>
         </div>
 
@@ -25,7 +26,13 @@ export default function FooterAttribution() {
           <span>•</span>
           <span>geoBoundaries</span>
           <span>•</span>
-          <span>Ookla Speedtest®</span>
+          <span>Routing © OSRM · data © OpenStreetMap contributors (ODbL)</span>
+          {OOKLA_ENABLED && (
+            <>
+              <span>•</span>
+              <span>Ookla Speedtest®</span>
+            </>
+          )}
         </div>
       </div>
     </footer>

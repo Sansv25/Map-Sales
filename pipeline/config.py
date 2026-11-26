@@ -76,8 +76,9 @@ OOKLA_MISSING_INTERNET_GAP = 0.5  # neutral value when no Ookla data
 
 # ---------------------------------------------------------------------------
 # Database and Supabase connection (must be supplied via environment / .env.local)
+# Pipeline writer uses DATABASE_URL_ADMIN and falls back to DATABASE_URL.
 # ---------------------------------------------------------------------------
-DATABASE_URL = os.getenv("DATABASE_URL", "")
+DATABASE_URL = os.getenv("DATABASE_URL_ADMIN") or os.getenv("DATABASE_URL", "")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 

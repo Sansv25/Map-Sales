@@ -1,12 +1,23 @@
-import { Pool } from 'pg';
+import { Pool, PoolConfig } from 'pg';
 
 declare global {
   var __mapsalesPgPool: Pool | undefined;
 }
 
+function sslConfig(): PoolConfig['ssl'] {
+  const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n');
+  if (ca) {
+    return { ca, rejectUnauthorized: true };
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_CA_CERT wajib diset di production');
+  }
+  return { rejectUnauthorized: false }; // development only
+}
+
 /**
  * Shared PostgreSQL connection pool stored on globalThis so Next.js route handlers
- * and HMR reloads reuse persistent TLS connections instead of opening new handshakes.
+ * reuse persistent TLS connections configured for serverless transaction pooling.
  */
 export function getDbPool(): Pool | null {
   const connStr = process.env.DATABASE_URL;
@@ -15,10 +26,11 @@ export function getDbPool(): Pool | null {
   if (!globalThis.__mapsalesPgPool) {
     globalThis.__mapsalesPgPool = new Pool({
       connectionString: connStr,
-      ssl: { rejectUnauthorized: false },
-      max: 8,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
+      ssl: sslConfig(),
+      max: 3,
+      statement_timeout: 10_000,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
     });
   }
 

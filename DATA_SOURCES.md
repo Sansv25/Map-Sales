@@ -79,17 +79,28 @@
 | **Key columns** | `quadkey`, `avg_d_kbps` (download speed), `avg_u_kbps` (upload speed), `avg_lat_ms` (latency), `tests`, `devices`, `geometry` |
 | **How to get Bali data** | Download quarterly Parquet, filter by quadkey prefix or spatial intersection with Bali bbox. |
 
-### ⚠️ LICENSE WARNING — Commercial Use Issue
+### ⚠️ LICENSE WARNING — Commercial Use Issue (Dinonaktifkan Default)
+
+**Status:** ⛔ **Dinonaktifkan secara default (`NEXT_PUBLIC_ENABLE_OOKLA=false`) sampai ada keputusan lisensi komersial.**
 
 **Ookla Open Data is CC BY-NC-SA 4.0, which prohibits commercial use.** The PRD states this tool is for "tim sales internal" (internal sales team) — this constitutes commercial use. Using Ookla data in a commercial product requires a separate commercial license from Ookla.
 
 **Options:**
 1. **Contact Ookla** for a commercial/enterprise license for Speedtest Intelligence data.
-2. **Remove Ookla component** from the scoring model (use only building, population, trigger — 3 components).
-3. **Use as internal research/analysis only** — but this is a gray area since it's an internal sales tool.
-4. **Find an alternative** open-data speed test source (none with comparable coverage currently exist).
+2. **Keep Ookla disabled** (`NEXT_PUBLIC_ENABLE_OOKLA=false`) in the scoring model.
+3. **Use as internal research/analysis only** — gray area for commercial sales tools.
+4. **Find an alternative** commercial-friendly open-data source.
 
-**This must be decided by a human before proceeding to Fase 2 (pipeline).**
+---
+
+## 4b. OSRM — Road Route Geometry
+
+| Field | Detail |
+|---|---|
+| **Source** | Open Source Routing Machine (OSRM) + OpenStreetMap road graph |
+| **Default URL** | `https://router.project-osrm.org` (overridable via `OSRM_BASE_URL`) |
+| **Usage Policy** | Demo server provides no SLA and can revoke heavy traffic; verify current policy at `routing.openstreetmap.de` before production launch. Self-host or use a commercial routing provider for production SLA. |
+| **Required Attribution** | `Routing © OSRM · data © OpenStreetMap contributors (ODbL)` |
 
 ---
 
@@ -144,7 +155,8 @@
 | WorldPop | CC-BY-4.0 | ✅ Yes |
 | OpenStreetMap | ODbL 1.0 | ✅ Yes (share-alike on DB) |
 | geoBoundaries | CC-BY-4.0 | ✅ Yes |
-| Ookla Open Data | CC BY-NC-SA 4.0 | ⚠️ **NO — requires commercial license** |
+| Ookla Open Data | CC BY-NC-SA 4.0 | ⚠️ **NO — dinonaktifkan sampai keputusan lisensi** |
+| OSRM (Demo Server) | ODbL (data) / Demo Policy | ⚠️ **Verifikasi syarat `routing.openstreetmap.de` / self-host untuk produksi** |
 
 ---
 

@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getDbPool } from '@/lib/db';
+import { rateLimit } from '@/lib/rateLimit';
 
 interface CachedHexPayload {
   rawText: string;
@@ -71,6 +72,9 @@ function getOrBuildMemoryCache(rawText: string): CachedHexPayload {
 }
 
 export async function GET(req: NextRequest) {
+  const limited = await rateLimit(req, 'hexes', 30, '1 m');
+  if (limited) return limited;
+
   const ifNoneMatch = req.headers.get('if-none-match') || '';
   const now = Date.now();
   let cached = globalThis.__hexGeoJsonMemoryCache;

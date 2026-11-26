@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cacheLife } from 'next/cache';
 import { getDbPool } from '@/lib/db';
+import { rateLimit } from '@/lib/rateLimit';
+import { escapeLike } from '@/lib/queryValidation';
 import type { PlaceItem } from '@/lib/routing';
 
 async function searchPlacesInDb(normalizedQuery: string): Promise<PlaceItem[]> {
@@ -12,8 +14,9 @@ async function searchPlacesInDb(normalizedQuery: string): Promise<PlaceItem[]> {
     throw new Error('Database tidak terhubung');
   }
 
-  const containsPattern = `%${normalizedQuery}%`;
-  const prefixPattern = `${normalizedQuery}%`;
+  const escaped = escapeLike(normalizedQuery);
+  const containsPattern = `%${escaped}%`;
+  const prefixPattern = `${escaped}%`;
 
   const query = `
     SELECT id, h3_index, name, category, lat, lon
@@ -44,6 +47,9 @@ async function searchPlacesInDb(normalizedQuery: string): Promise<PlaceItem[]> {
 }
 
 export async function GET(req: NextRequest) {
+  const limited = await rateLimit(req, 'search', 60, '1 m');
+  if (limited) return limited;
+
   const rawQ = (req.nextUrl.searchParams.get('q') || '').trim();
 
   if (rawQ.length < 2) {

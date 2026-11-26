@@ -76,11 +76,14 @@ npm install
 cp .env.example .env.local
 ```
 
-Isi `.env.local` sesuai kredensial Anda:
+Isi `.env.local` sesuai kredensial Anda (lihat `.env.example` untuk opsi lengkap):
 ```env
-DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
+DATABASE_URL=postgresql://app_readonly.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres
+DATABASE_URL_ADMIN=postgresql://postgres.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres
+DATABASE_CA_CERT="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
 SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_ENABLE_OOKLA=false
 NVIDIA_API_KEY=nvapi-...
 NVIDIA_MODEL=nvidia/nemotron-3.5-bolt-e4b
 ```
@@ -91,6 +94,7 @@ Jalankan file migrasi di `supabase/migrations/` secara berurutan di Supabase SQL
 2. `20261125000001_sync_full_schema.sql`
 3. `20261125000002_include_updated_at_in_rpc.sql`
 4. `20261125000003_add_search_and_nearby_indexes.sql`
+5. `20261126000001_app_readonly_role.sql` *(setelahnya jalankan `ALTER ROLE app_readonly PASSWORD '...'` di SQL Editor)*
 
 ### 4. Verifikasi & Jalankan Web
 ```bash

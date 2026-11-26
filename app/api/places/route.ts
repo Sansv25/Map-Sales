@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cacheLife } from 'next/cache';
 import { getDbPool } from '@/lib/db';
+import { rateLimit } from '@/lib/rateLimit';
+import { MAX_SELECTED_HEX, parseAndValidateH3List } from '@/lib/queryValidation';
 
 export interface PlaceItem {
   id: string;
@@ -78,6 +80,9 @@ async function fetchBalancedPlaces(sortedH3Key: string): Promise<PlacesQueryResu
 }
 
 export async function GET(req: NextRequest) {
+  const limited = await rateLimit(req, 'places', 60, '1 m');
+  if (limited) return limited;
+
   // Read searchParams outside try/catch so Next.js 16 Cache Components can detect dynamic access cleanly
   const h3Param = req.nextUrl.searchParams.get('h3');
 
@@ -85,18 +90,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Parameter h3 diperlukan' }, { status: 400 });
   }
 
-  const h3List = Array.from(
-    new Set(
-      h3Param
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => /^[0-9a-f]{15}$/i.test(s))
-    )
-  ).sort();
-
-  if (h3List.length === 0) {
-    return NextResponse.json({ error: 'Parameter h3 tidak valid' }, { status: 400 });
+  const parsed = parseAndValidateH3List(h3Param, MAX_SELECTED_HEX);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   }
+  const h3List = parsed.h3List;
 
   try {
     const { places, totalCount } = await fetchBalancedPlaces(h3List.join(','));

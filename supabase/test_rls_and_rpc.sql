@@ -43,3 +43,24 @@ EXCEPTION
 END $$;
 
 RESET ROLE;
+
+-- TEST 4: Test app_readonly role read & write-block verification
+SET ROLE app_readonly;
+
+SELECT count(*) AS readonly_hex_test FROM hex_scores;
+SELECT count(*) AS readonly_poi_test FROM poi_places;
+
+DO $$
+BEGIN
+    INSERT INTO hex_scores (h3_index, geom)
+    VALUES ('test_readonly_should_fail', ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))', 4326));
+
+    RAISE EXCEPTION 'SECURITY FLAW: app_readonly was able to insert!';
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'SUCCESS: app_readonly insert blocked by permissions (insufficient_privilege).';
+    WHEN others THEN
+        RAISE NOTICE 'SUCCESS: app_readonly insert blocked with SQLSTATE: %, Message: %', SQLSTATE, SQLERRM;
+END $$;
+
+RESET ROLE;

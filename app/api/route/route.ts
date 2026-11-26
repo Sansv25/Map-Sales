@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cacheLife } from 'next/cache';
 import {
   PlaceItem,
   OrderedStop,
@@ -7,10 +8,47 @@ import {
   orderStopsOptimally,
   buildScheduleWindows,
 } from '@/lib/routing';
+import { rateLimit } from '@/lib/rateLimit';
 
 export type { PlaceItem, OrderedStop, RouteResponse };
 
+interface OsrmRouteResult {
+  geometry: { coordinates: [number, number][] };
+  distance: number;
+  duration: number;
+  legs?: { distance: number; duration: number }[];
+}
+
+async function fetchOsrmRoute(
+  baseUrl: string,
+  userAgent: string,
+  coordString: string
+): Promise<OsrmRouteResult> {
+  'use cache';
+  cacheLife('days');
+
+  const trimmedBase = baseUrl.replace(/\/+$/, '');
+  const res = await fetch(
+    `${trimmedBase}/route/v1/driving/${coordString}?overview=full&geometries=geojson&steps=false`,
+    {
+      headers: { 'User-Agent': userAgent },
+      signal: AbortSignal.timeout(7000),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`OSRM ${res.status}`);
+  }
+  const data = await res.json();
+  if (!data.routes?.length) {
+    throw new Error('OSRM: rute kosong');
+  }
+  return data.routes[0] as OsrmRouteResult;
+}
+
 export async function POST(req: NextRequest) {
+  const limited = await rateLimit(req, 'route', 20, '1 m');
+  if (limited) return limited;
+
   try {
     const body = await req.json();
     const rawPlaces: PlaceItem[] = body.places || [];
@@ -21,7 +59,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Daftar tempat tidak boleh kosong' }, { status: 400 });
     }
 
-    // Validate coordinates to protect OSRM URL formatting
     const validPlaces = rawPlaces.filter(
       (p) =>
         p &&
@@ -63,9 +100,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Query OSRM Public Routing Machine for street geometry and leg-by-leg metrics
-    const coordString = orderedStops.map((p) => `${p.lon},${p.lat}`).join(';');
-    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson&steps=false`;
+    // 2. Query OSRM routing machine (cached by rounded 5-decimal coordinates)
+    const coordString = orderedStops
+      .map((p) => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`)
+      .join(';');
+    const osrmBase = process.env.OSRM_BASE_URL ?? 'https://router.project-osrm.org';
+    const osrmUserAgent = process.env.OSRM_USER_AGENT ?? 'MapSalesBali/2.0';
 
     let routeCoordinates: [number, number][] = [];
     let totalDistanceKm = 0;
@@ -73,34 +113,20 @@ export async function POST(req: NextRequest) {
     let usedFallback = false;
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      const r = await fetchOsrmRoute(osrmBase, osrmUserAgent, coordString);
+      routeCoordinates = r.geometry.coordinates;
+      totalDistanceKm = Math.round((r.distance / 1000) * 10) / 10;
+      estimatedDurationMin = Math.max(1, Math.round(r.duration / 60));
 
-      const osrmRes = await fetch(osrmUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MapSalesBali/2.0)' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      if (osrmRes.ok) {
-        const osrmData = await osrmRes.json();
-        if (osrmData.routes && osrmData.routes.length > 0) {
-          const r = osrmData.routes[0];
-          routeCoordinates = r.geometry.coordinates;
-          totalDistanceKm = Math.round((r.distance / 1000) * 10) / 10;
-          estimatedDurationMin = Math.max(1, Math.round(r.duration / 60));
-
-          if (Array.isArray(r.legs)) {
-            for (let i = 0; i < r.legs.length && i + 1 < orderedStops.length; i++) {
-              const leg = r.legs[i];
-              orderedStops[i + 1].legDistanceKm = Math.round((leg.distance / 1000) * 100) / 100;
-              orderedStops[i + 1].legDurationMin = Math.max(1, Math.round(leg.duration / 60));
-            }
-          }
+      if (Array.isArray(r.legs)) {
+        for (let i = 0; i < r.legs.length && i + 1 < orderedStops.length; i++) {
+          const leg = r.legs[i];
+          orderedStops[i + 1].legDistanceKm = Math.round((leg.distance / 1000) * 100) / 100;
+          orderedStops[i + 1].legDurationMin = Math.max(1, Math.round(leg.duration / 60));
         }
       }
     } catch (fetchErr) {
-      console.warn('OSRM route fetch timed out or failed, using straight-line fallback:', fetchErr);
+      console.warn('OSRM route fetch failed, using straight-line fallback:', fetchErr);
     }
 
     // Fallback if OSRM unavailable
@@ -156,7 +182,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('Route API Error:', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Gagal membuat rute' },
+      { error: 'Gagal membuat rute perjalanan' },
       { status: 500 }
     );
   }

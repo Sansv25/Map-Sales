@@ -3,11 +3,13 @@
 
 import type { HexFeature, ScoringWeights } from './types';
 
+export const OOKLA_ENABLED = process.env.NEXT_PUBLIC_ENABLE_OOKLA === 'true';
+
 export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {
   building: 0.25,
   population: 0.20,
   trigger: 0.20,
-  internet_gap: 0.15,
+  internet_gap: OOKLA_ENABLED ? 0.15 : 0,
   pln: 0.10,
   economy: 0.10,
 };
@@ -189,10 +191,12 @@ export function calculateAreaRankings(
       reasons.push(`jalur tiang PLN padat`);
     }
 
-    if (avgSpeed !== null) {
-      reasons.push(`internet rata-rata ${avgSpeed} Mbps`);
-    } else {
-      reasons.push(`minim jaringan Speedtest`);
+    if (OOKLA_ENABLED) {
+      if (avgSpeed !== null) {
+        reasons.push(`internet rata-rata ${avgSpeed} Mbps`);
+      } else {
+        reasons.push(`minim jaringan Speedtest`);
+      }
     }
 
     const summaryReason = reasons.length > 0

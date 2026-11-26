@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { HexProperties } from '@/lib/types';
+import { OOKLA_ENABLED } from '@/lib/scoring';
 import {
   PlaceItem,
   OrderedStop,
@@ -216,6 +217,26 @@ export default function HexDetail({
         });
 
         const data = await res.json();
+        if (res.status === 429) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              content: '⏳ Terlalu banyak permintaan ke Bot AI. Tunggu sebentar lalu coba kirim ulang pesan Anda.',
+            },
+          ]);
+          return;
+        }
+        if (res.status === 502 || res.status === 503) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              content: '⚠️ Layanan Bot AI sedang sibuk atau belum siap. Anda tetap dapat menggambar garis rute dan memakai navigasi peta seperti biasa.',
+            },
+          ]);
+          return;
+        }
         if (!res.ok) {
           throw new Error(data.error || 'Gagal memproses pesan');
         }
@@ -1050,16 +1071,18 @@ export default function HexDetail({
                 <p className="text-base font-black text-slate-900">{totalPln.toLocaleString('id-ID')} aset</p>
               </div>
 
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
-                <span className="flex items-center gap-1 text-[11px] text-slate-600 font-semibold">
-                  <Wifi className="w-3.5 h-3.5 text-purple-600" /> Speed Eksisting
-                </span>
-                <p className="text-base font-black text-slate-900">
-                  {avgSpeedMbps !== null ? `${avgSpeedMbps} Mbps` : 'Minim Data'}
-                </p>
-              </div>
+              {OOKLA_ENABLED && (
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
+                  <span className="flex items-center gap-1 text-[11px] text-slate-600 font-semibold">
+                    <Wifi className="w-3.5 h-3.5 text-purple-600" /> Speed Eksisting
+                  </span>
+                  <p className="text-base font-black text-slate-900">
+                    {avgSpeedMbps !== null ? `${avgSpeedMbps} Mbps` : 'Minim Data'}
+                  </p>
+                </div>
+              )}
 
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
+              <div className={`p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5 ${!OOKLA_ENABLED ? 'col-span-2' : ''}`}>
                 <span className="flex items-center gap-1 text-[11px] text-slate-600 font-semibold">
                   <Coins className="w-3.5 h-3.5 text-amber-600" /> Daya Beli BPS
                 </span>
