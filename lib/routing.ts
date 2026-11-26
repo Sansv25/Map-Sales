@@ -53,7 +53,7 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 
 /**
  * Selects up to `maxStops` candidates distributed cleanly across all represented
- * hexagons and business categories (avoids grabbing only A-Z hotels in Hex 1).
+ * hexagons and business categories, prioritizing higher Overture confidence within each bucket.
  */
 export function selectDiverseCandidates(places: PlaceItem[], maxStops = 15): PlaceItem[] {
   if (places.length <= maxStops) return [...places];
@@ -65,6 +65,10 @@ export function selectDiverseCandidates(places: PlaceItem[], maxStops = 15): Pla
     const list = buckets.get(key);
     if (list) list.push(p);
     else buckets.set(key, [p]);
+  }
+
+  for (const list of buckets.values()) {
+    list.sort((a, b) => (b.confidence ?? -1) - (a.confidence ?? -1));
   }
 
   const keys = Array.from(buckets.keys());
@@ -248,6 +252,33 @@ export function escapeHtml(str: string): string {
 }
 
 /**
+ * Sanitizes a phone number into a safe `tel:` href keeping only `+` and digits.
+ */
+export function sanitizeTelHref(phone?: string | null): string | null {
+  if (!phone) return null;
+  const cleaned = String(phone).replace(/[^\d+]/g, '');
+  const digits = cleaned.replace(/\D/g, '');
+  return digits.length >= 3 ? `tel:${cleaned}` : null;
+}
+
+/**
+ * Validates that a website URL is strictly http:// or https:// without HTML/script breakout characters.
+ */
+export function getSafeHttpUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = String(url).trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (/["'<>\\\s]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Builds a single multi-stop Google Maps Directions URL (origin -> waypoints -> destination)
  * so sales reps can open Turn-by-Turn navigation in one tap on mobile.
  * Caps intermediate waypoints cleanly at 9 (up to 11 stops total per URL).
@@ -310,7 +341,13 @@ export function formatRouteWhatsAppSummary(
   const lines = stops.map((s) => {
     const legStr = s.legDistanceKm !== undefined ? ` (+${s.legDistanceKm} km)` : '';
     const windowStr = s.timeWindow ? `[${s.timeWindow}] ` : '';
-    return `${s.stopNumber}. ${windowStr}*${s.name}* (${s.category})${legStr}\n   https://maps.google.com/?q=${s.lat},${s.lon}`;
+    const cleanPhone = s.phone ? String(s.phone).replace(/[\r\n]+/g, ' ').trim() : '';
+    const safeWeb = getSafeHttpUrl(s.website);
+    const contactParts: string[] = [];
+    if (cleanPhone) contactParts.push(`Tel: ${cleanPhone}`);
+    if (safeWeb) contactParts.push(`Web: ${safeWeb}`);
+    const contactLine = contactParts.length > 0 ? `\n   ${contactParts.join(' | ')}` : '';
+    return `${s.stopNumber}. ${windowStr}*${s.name}* (${s.category})${legStr}${contactLine}\n   https://maps.google.com/?q=${s.lat},${s.lon}`;
   });
   return `${header}\n${lines.join('\n')}`;
 }

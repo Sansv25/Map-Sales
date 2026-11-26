@@ -9,6 +9,8 @@ import {
   RouteResponse,
   buildGoogleMapsMultiStopUrl,
   formatRouteWhatsAppSummary,
+  sanitizeTelHref,
+  getSafeHttpUrl,
 } from '@/lib/routing';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -38,6 +40,8 @@ import {
   Copy,
   Check,
   Radio,
+  Phone,
+  Globe,
 } from 'lucide-react';
 
 export type { PlaceItem };
@@ -797,6 +801,11 @@ export default function HexDetail({
                                 {details.icon}
                                 <span>{details.label}</span>
                               </span>
+                              {place.operating_status === 'temporarily_closed' && (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                  Tutup sementara
+                                </span>
+                              )}
                               {timeWindow && (
                                 <span className="text-[10px] text-slate-500 flex items-center gap-0.5 font-mono">
                                   <Clock className="w-2.5 h-2.5" />
@@ -814,6 +823,54 @@ export default function HexDetail({
                         </div>
                       </div>
 
+                      {(place.address || place.phone || getSafeHttpUrl(place.website)) && (
+                        <div className="space-y-1 text-[10px] text-slate-600">
+                          {place.address && (
+                            <p className="text-slate-500 leading-snug truncate" title={place.address}>
+                              📍 {place.address}
+                            </p>
+                          )}
+                          {(place.phone || getSafeHttpUrl(place.website)) && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {(() => {
+                                const telHref = sanitizeTelHref(place.phone);
+                                if (!place.phone) return null;
+                                return telHref ? (
+                                  <a
+                                    href={telHref}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold transition-colors"
+                                  >
+                                    <Phone className="w-2.5 h-2.5" />
+                                    <span>{place.phone}</span>
+                                  </a>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-slate-600">
+                                    <Phone className="w-2.5 h-2.5" />
+                                    <span>{place.phone}</span>
+                                  </span>
+                                );
+                              })()}
+                              {(() => {
+                                const safeWeb = getSafeHttpUrl(place.website);
+                                if (!safeWeb) return null;
+                                return (
+                                  <a
+                                    href={safeWeb}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold transition-colors"
+                                  >
+                                    <Globe className="w-2.5 h-2.5" />
+                                    <span>Situs Web</span>
+                                    <ExternalLink className="w-2 h-2 opacity-70" />
+                                  </a>
+                                );
+                              })()}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="p-1 bg-slate-50 rounded-lg border border-slate-100 text-[10px] text-slate-600">
                         <span className="font-bold text-slate-700">💡 Kebutuhan:</span> {details.need}
                       </div>
@@ -824,8 +881,20 @@ export default function HexDetail({
                           onClick={() => {
                             if (typeof window !== 'undefined') {
                               (window as unknown as {
-                                __highlightPlace?: (lat: number, lon: number, name: string, cat: string) => void;
-                              }).__highlightPlace?.(place.lat, place.lon, place.name, place.category);
+                                __highlightPlace?: (
+                                  lat: number,
+                                  lon: number,
+                                  name: string,
+                                  cat: string,
+                                  meta?: Partial<PlaceItem>
+                                ) => void;
+                              }).__highlightPlace?.(place.lat, place.lon, place.name, place.category, {
+                                phone: place.phone,
+                                website: place.website,
+                                address: place.address,
+                                operating_status: place.operating_status,
+                                confidence: place.confidence,
+                              });
                             }
                           }}
                           className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold transition-colors"

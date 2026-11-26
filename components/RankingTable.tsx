@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { AreaRankingItem, ScoreThresholds, getScoreColor } from '@/lib/scoring';
+import { AreaRankingItem, RankingSortMode, ScoreThresholds, getScoreColor } from '@/lib/scoring';
 import { Trophy, Search, Download, ChevronRight, X, MapPin } from 'lucide-react';
 
 interface RankingTableProps {
   rankings: AreaRankingItem[];
   scoreThresholds?: ScoreThresholds;
+  sortBy?: RankingSortMode;
+  onChangeSortBy?: (mode: RankingSortMode) => void;
   selectedKabupaten: string;
   onSelectArea: (area: AreaRankingItem) => void;
   isOpen: boolean;
@@ -16,6 +18,8 @@ interface RankingTableProps {
 export default function RankingTable({
   rankings,
   scoreThresholds,
+  sortBy = 'hot',
+  onChangeSortBy,
   selectedKabupaten,
   onSelectArea,
   isOpen,
@@ -45,6 +49,8 @@ export default function RankingTable({
       'Ranking',
       'Kecamatan',
       'Kabupaten',
+      'Hex Panas (P90+)',
+      'Penduduk di Titik Panas',
       'Skor Rata-Rata',
       'Skor Tertinggi',
       'Jumlah Hexagon',
@@ -59,6 +65,8 @@ export default function RankingTable({
       r.rank,
       `"${r.kecamatan}"`,
       `"${r.kabupaten}"`,
+      r.hotHexCount,
+      r.hotPopulation,
       r.avgScore,
       r.maxScore,
       r.hexCount,
@@ -117,8 +125,8 @@ export default function RankingTable({
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="p-2.5 border-b border-slate-100 bg-white shrink-0">
+      {/* Search Bar & Hotspot Sort Segmented Control */}
+      <div className="p-2.5 border-b border-slate-100 bg-white shrink-0 space-y-2">
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -129,6 +137,34 @@ export default function RankingTable({
             className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-orange-500 focus:bg-white transition-all text-slate-800"
           />
         </div>
+        {onChangeSortBy && (
+          <div
+            role="group"
+            aria-label="Urutkan ranking area"
+            className="grid grid-cols-3 gap-1 p-0.5 bg-slate-100 rounded-xl text-[10px] font-bold"
+          >
+            {(
+              [
+                { id: 'hot', label: 'Titik panas' },
+                { id: 'hotPop', label: 'Penduduk panas' },
+                { id: 'avg', label: 'Rata-rata' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeSortBy(opt.id)}
+                className={`py-1 px-1.5 rounded-lg transition-all truncate ${
+                  sortBy === opt.id
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* List of Ranked Areas */}
@@ -177,7 +213,9 @@ export default function RankingTable({
                       {item.kabupaten.replace('Kabupaten ', '').replace('Kota ', '')}
                     </span>
                     <span>•</span>
-                    <span>{item.hexCount} hex</span>
+                    <span className="font-bold text-orange-700">{item.hotHexCount} hex panas</span>
+                    <span>•</span>
+                    <span>{item.hexCount} total</span>
                     <span>•</span>
                     <span>Maks: {item.maxScore.toFixed(1)}</span>
                   </div>

@@ -5,7 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
 import { DEFAULT_SCORING_WEIGHTS } from '@/lib/scoring';
 import { fillColorExpression } from '@/lib/scoreExpression';
-import { PlaceItem, OrderedStop, escapeHtml } from '@/lib/routing';
+import { PlaceItem, OrderedStop, escapeHtml, sanitizeTelHref, getSafeHttpUrl } from '@/lib/routing';
 import { X, Sparkles, Route } from 'lucide-react';
 
 interface MapProps {
@@ -116,17 +116,55 @@ export default function Map({
     const safeLat = Number(p.lat);
     const safeLon = Number(p.lon);
     const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${safeLat},${safeLon}`)}`;
+    const telHref = sanitizeTelHref(p.phone);
+    const safeWeb = getSafeHttpUrl(p.website);
+    const safePhoneDisplay = p.phone ? escapeHtml(p.phone) : null;
+    const safeAddr = p.address ? escapeHtml(p.address) : null;
+    const isTempClosed = p.operating_status === 'temporarily_closed';
 
-    const popup = new maplibregl.Popup({ offset: 14, maxWidth: '280px', closeButton: true })
+    const tempClosedBadge = isTempClosed
+      ? `<span style="display:inline-block; font-size:10px; font-weight:bold; color:#92400e; background:#fef3c7; border:1px solid #fcd34d; padding:2px 6px; border-radius:5px; margin-left:4px; margin-bottom:5px;">Tutup sementara</span>`
+      : '';
+
+    const addrHtml = safeAddr
+      ? `<div style="font-size:10px; color:#475569; margin-bottom:5px; line-height:1.3;">📍 ${safeAddr}</div>`
+      : '';
+
+    const contactParts: string[] = [];
+    if (safePhoneDisplay && telHref) {
+      contactParts.push(
+        `<a href="${escapeHtml(telHref)}" style="display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:600; color:#0f766e; background:#f0fdfa; border:1px solid #99f6e4; padding:3px 6px; border-radius:5px; text-decoration:none;">📞 ${safePhoneDisplay}</a>`
+      );
+    } else if (safePhoneDisplay) {
+      contactParts.push(
+        `<span style="display:inline-block; font-size:10px; color:#334155;">📞 ${safePhoneDisplay}</span>`
+      );
+    }
+    if (safeWeb) {
+      contactParts.push(
+        `<a href="${escapeHtml(safeWeb)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:600; color:#1d4ed8; background:#eff6ff; border:1px solid #bfdbfe; padding:3px 6px; border-radius:5px; text-decoration:none;">🌐 Situs Web</a>`
+      );
+    }
+    const contactHtml =
+      contactParts.length > 0
+        ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:7px;">${contactParts.join('')}</div>`
+        : '';
+
+    const popup = new maplibregl.Popup({ offset: 14, maxWidth: '295px', closeButton: true })
       .setLngLat([safeLon, safeLat])
       .setHTML(`
         <div style="font-family: system-ui, sans-serif; padding: 4px;">
-          <span style="display:inline-block; font-size:10px; font-weight:bold; color:white; background:${catInfo.badge}; padding:2px 7px; border-radius:5px; margin-bottom:5px;">
-            ${escapeHtml(catInfo.label)}
-          </span>
+          <div>
+            <span style="display:inline-block; font-size:10px; font-weight:bold; color:white; background:${catInfo.badge}; padding:2px 7px; border-radius:5px; margin-bottom:5px;">
+              ${escapeHtml(catInfo.label)}
+            </span>
+            ${tempClosedBadge}
+          </div>
           <h4 style="margin:2px 0 6px 0; font-size:13px; font-weight:800; color:#0f172a; line-height:1.25;">
             ${safeName}
           </h4>
+          ${addrHtml}
+          ${contactHtml}
           <div style="font-size:11px; color:#334155; background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:6px; margin-bottom:9px; line-height:1.35;">
             <strong style="color:#0f172a;">Rekomendasi Paket:</strong><br/>
             ${escapeHtml(catInfo.need)}
@@ -147,10 +185,22 @@ export default function Map({
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const win = window as unknown as {
-        __highlightPlace?: (lat: number, lon: number, name: string, category: string) => void;
+        __highlightPlace?: (
+          lat: number,
+          lon: number,
+          name: string,
+          category: string,
+          meta?: Partial<PlaceItem>
+        ) => void;
       };
 
-      win.__highlightPlace = (lat: number, lon: number, name: string, category: string) => {
+      win.__highlightPlace = (
+        lat: number,
+        lon: number,
+        name: string,
+        category: string,
+        meta?: Partial<PlaceItem>
+      ) => {
         const map = mapRef.current;
         if (!map) return;
         map.flyTo({
@@ -159,7 +209,17 @@ export default function Map({
           speed: 1.4,
           essential: true,
         });
-        showPlacePopup(map, { id: '', name, category: category as PlaceItem['category'], lat, lon });
+        showPlacePopup(map, {
+          id: '',
+          name,
+          category: category as PlaceItem['category'],
+          lat,
+          lon,
+          phone: meta?.phone,
+          website: meta?.website,
+          address: meta?.address,
+          operating_status: meta?.operating_status,
+        });
       };
     }
     return () => {
@@ -208,6 +268,10 @@ export default function Map({
             category: p.category,
             lat: p.lat,
             lon: p.lon,
+            phone: p.phone ?? null,
+            website: p.website ?? null,
+            address: p.address ?? null,
+            operating_status: p.operating_status ?? null,
           },
         })),
       };
@@ -263,6 +327,10 @@ export default function Map({
             name: s.name,
             category: s.category,
             time_window: s.timeWindow,
+            phone: s.phone ?? null,
+            website: s.website ?? null,
+            address: s.address ?? null,
+            operating_status: s.operating_status ?? null,
           },
         })),
       };
@@ -540,7 +608,15 @@ export default function Map({
     map.on('click', 'route-stops-badge', (e) => {
       if (!e.features || e.features.length === 0) return;
       const f = e.features[0];
-      const props = f.properties as { name: string; category: PlaceItem['category']; stop_number: number };
+      const props = f.properties as {
+        name: string;
+        category: PlaceItem['category'];
+        stop_number: number;
+        phone?: string | null;
+        website?: string | null;
+        address?: string | null;
+        operating_status?: string | null;
+      };
       const coords = (f.geometry as GeoJSON.Point).coordinates;
       showPlacePopup(map, {
         id: '',
@@ -548,6 +624,10 @@ export default function Map({
         category: props.category,
         lon: coords[0],
         lat: coords[1],
+        phone: props.phone,
+        website: props.website,
+        address: props.address,
+        operating_status: props.operating_status,
       });
     });
 
@@ -633,6 +713,10 @@ export default function Map({
             name: s.name,
             category: s.category,
             time_window: s.timeWindow,
+            phone: s.phone ?? null,
+            website: s.website ?? null,
+            address: s.address ?? null,
+            operating_status: s.operating_status ?? null,
           },
         })),
       };

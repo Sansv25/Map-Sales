@@ -57,12 +57,16 @@ export function calculateHexScore(
   return Math.round(raw * 1000) / 10; // e.g. 89.4
 }
 
+export type RankingSortMode = 'avg' | 'hot' | 'hotPop';
+
 export interface AreaRankingItem {
   rank: number;
   kecamatan: string;
   kabupaten: string;
   avgScore: number;
   maxScore: number;
+  hotHexCount: number;
+  hotPopulation: number;
   hexCount: number;
   buildingCount: number;
   population: number;
@@ -75,16 +79,32 @@ export interface AreaRankingItem {
 
 /**
  * Aggregates non-excluded hexagons by Kecamatan, computes weighted rankings and template-based summaries.
+ * Supports hotspot count ('hot'), population inside hotspots ('hotPop'), and average score ('avg').
  */
 export function calculateAreaRankings(
   features: HexFeature[],
   weights: ScoringWeights = DEFAULT_SCORING_WEIGHTS,
-  filterKabupaten?: string
+  filterKabupaten?: string,
+  sortBy: RankingSortMode = 'hot',
+  hotThreshold?: number
 ): AreaRankingItem[] {
+  const resolvedHotThreshold =
+    typeof hotThreshold === 'number' && Number.isFinite(hotThreshold)
+      ? hotThreshold
+      : (() => {
+          const activeScores = features
+            .filter((f) => !f.properties.excluded)
+            .map((f) => calculateHexScore(f.properties, weights))
+            .sort((a, b) => a - b);
+          return quantile(activeScores, 0.9);
+        })();
+
   interface GroupAcc {
     kecamatan: string;
     kabupaten: string;
     scores: number[];
+    hotHexCount: number;
+    hotPopulation: number;
     buildings: number;
     population: number;
     triggers: number;
@@ -113,6 +133,8 @@ export function calculateAreaRankings(
         kecamatan: kec,
         kabupaten: kab,
         scores: [],
+        hotHexCount: 0,
+        hotPopulation: 0,
         buildings: 0,
         population: 0,
         triggers: 0,
@@ -127,6 +149,10 @@ export function calculateAreaRankings(
 
     const currentScore = calculateHexScore(p, weights);
     groups[key].scores.push(currentScore);
+    if (currentScore >= resolvedHotThreshold) {
+      groups[key].hotHexCount += 1;
+      groups[key].hotPopulation += p.population || 0;
+    }
     groups[key].buildings += p.building_count || 0;
     groups[key].population += p.population || 0;
     groups[key].triggers += p.trigger_count || 0;
@@ -209,6 +235,8 @@ export function calculateAreaRankings(
       kabupaten: g.kabupaten,
       avgScore,
       maxScore,
+      hotHexCount: g.hotHexCount,
+      hotPopulation: Math.round(g.hotPopulation),
       hexCount: g.count,
       buildingCount: g.buildings,
       population: Math.round(g.population),
@@ -220,8 +248,16 @@ export function calculateAreaRankings(
     };
   });
 
-  // Sort by avgScore descending
-  items.sort((a, b) => b.avgScore - a.avgScore);
+  // Sort according to active ranking mode
+  items.sort((a, b) => {
+    if (sortBy === 'hot') {
+      return b.hotHexCount - a.hotHexCount || b.avgScore - a.avgScore;
+    }
+    if (sortBy === 'hotPop') {
+      return b.hotPopulation - a.hotPopulation || b.hotHexCount - a.hotHexCount || b.avgScore - a.avgScore;
+    }
+    return b.avgScore - a.avgScore || b.hotHexCount - a.hotHexCount;
+  });
 
   // Assign 1-based ranks
   items.forEach((item, idx) => {

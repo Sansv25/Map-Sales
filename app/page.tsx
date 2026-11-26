@@ -14,7 +14,9 @@ import {
   calculateHexScore,
   calculateAreaRankings,
   computeScoreThresholds,
+  quantile,
   AreaRankingItem,
+  RankingSortMode,
 } from '@/lib/scoring';
 import { CompactHexPayload, compactToFeatureCollection } from '@/lib/hexData';
 import { OrderedStop, PlaceItem } from '@/lib/routing';
@@ -60,6 +62,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedKabupaten, setSelectedKabupaten] = useState<string>('ALL');
+  const [rankingSortBy, setRankingSortBy] = useState<RankingSortMode>('hot');
   const [weights, setWeights] = useState<ScoringWeights>(DEFAULT_SCORING_WEIGHTS);
   
   // Drawer & View visibility states
@@ -243,20 +246,30 @@ export default function Home() {
     [selectedIds, featureById]
   );
 
-  // Quantile thresholds & color stops computed dynamically across active hexagons
-  const scoreThresholds = useMemo(() => {
-    if (!computedData) return undefined;
+  // Quantile thresholds & p90 hotspot cutoff computed dynamically across active hexagons
+  const { scoreThresholds, hotThreshold } = useMemo(() => {
+    if (!computedData) return { scoreThresholds: undefined, hotThreshold: undefined };
     const activeScores = computedData.features
       .filter((f) => !f.properties.excluded)
-      .map((f) => f.properties.score ?? 0);
-    return computeScoreThresholds(activeScores);
+      .map((f) => f.properties.score ?? 0)
+      .sort((a, b) => a - b);
+    return {
+      scoreThresholds: computeScoreThresholds(activeScores),
+      hotThreshold: quantile(activeScores, 0.9),
+    };
   }, [computedData]);
 
   // Recalculate Area Rankings instantly on client
   const areaRankings = useMemo(() => {
     if (!computedData) return [];
-    return calculateAreaRankings(computedData.features, deferredWeights, selectedKabupaten);
-  }, [computedData, deferredWeights, selectedKabupaten]);
+    return calculateAreaRankings(
+      computedData.features,
+      deferredWeights,
+      selectedKabupaten,
+      rankingSortBy,
+      hotThreshold
+    );
+  }, [computedData, deferredWeights, selectedKabupaten, rankingSortBy, hotThreshold]);
 
   // Handle click on Area in Ranking Table or Search
   const handleSelectArea = (area: AreaRankingItem) => {
@@ -295,8 +308,20 @@ export default function Home() {
     if (typeof window !== 'undefined') {
       setTimeout(() => {
         (window as unknown as {
-          __highlightPlace?: (lat: number, lon: number, name: string, cat: string) => void;
-        }).__highlightPlace?.(place.lat, place.lon, place.name, place.category);
+          __highlightPlace?: (
+            lat: number,
+            lon: number,
+            name: string,
+            cat: string,
+            meta?: Partial<PlaceItem>
+          ) => void;
+        }).__highlightPlace?.(place.lat, place.lon, place.name, place.category, {
+          phone: place.phone,
+          website: place.website,
+          address: place.address,
+          operating_status: place.operating_status,
+          confidence: place.confidence,
+        });
       }, 350);
     }
   };
@@ -538,6 +563,8 @@ export default function Home() {
         <RankingTable
           rankings={areaRankings}
           scoreThresholds={scoreThresholds}
+          sortBy={rankingSortBy}
+          onChangeSortBy={setRankingSortBy}
           selectedKabupaten={selectedKabupaten}
           onSelectArea={handleSelectArea}
           isOpen={isRankingTableOpen}

@@ -18,6 +18,8 @@ import {
   escapeHtml,
   buildGoogleMapsMultiStopUrl,
   formatRouteWhatsAppSummary,
+  sanitizeTelHref,
+  getSafeHttpUrl,
 } from '../lib/routing.ts';
 import { sanitizeMessages } from '../lib/chatGuard.ts';
 import { escapeLike, parseAndValidateH3List, MAX_SELECTED_HEX } from '../lib/queryValidation.ts';
@@ -340,5 +342,105 @@ for (let i = 2; i < flatThresholds.stops.length; i += 2) {
   );
 }
 console.log('✓ quantile thresholds & strictly ascending MapLibre color stops passed');
+
+// 15. Test hotspot ranking modes ('hot' vs 'hotPop' vs 'avg') — Mengwi vs Kuta case (B4)
+const makeMockHex = (id, kec, kab, pop, cVal) => ({
+  type: 'Feature',
+  id,
+  geometry: { type: 'Polygon', coordinates: [[[115.2, -8.6], [115.21, -8.6], [115.21, -8.61], [115.2, -8.6]]] },
+  properties: {
+    h3_index: id,
+    kabupaten: kab,
+    kecamatan: kec,
+    desa: null,
+    building_count: 500,
+    population: pop,
+    trigger_count: 15,
+    trigger_breakdown: { kampus: 0, sekolah: 3, kantor: 4, hotel: 3, kuliner: 5 },
+    ookla_avg_down_kbps: null,
+    ookla_missing: true,
+    c_building: cVal,
+    c_population: cVal,
+    c_trigger: cVal,
+    c_internet_gap: cVal,
+    c_pln: cVal,
+    c_economy: cVal,
+    excluded: false,
+  },
+});
+
+const syntheticFeatures = [
+  // Mengwi-like: 4 hot hexes (score 85, high pop 4000 each) + 5 medium hexes (score 45) -> avg 62.8
+  makeMockHex('m1', 'Mengwi', 'Kabupaten Badung', 4000, 0.85),
+  makeMockHex('m2', 'Mengwi', 'Kabupaten Badung', 4000, 0.85),
+  makeMockHex('m3', 'Mengwi', 'Kabupaten Badung', 4000, 0.85),
+  makeMockHex('m4', 'Mengwi', 'Kabupaten Badung', 4000, 0.85),
+  makeMockHex('m5', 'Mengwi', 'Kabupaten Badung', 500, 0.45),
+  makeMockHex('m6', 'Mengwi', 'Kabupaten Badung', 500, 0.45),
+  makeMockHex('m7', 'Mengwi', 'Kabupaten Badung', 500, 0.45),
+  makeMockHex('m8', 'Mengwi', 'Kabupaten Badung', 500, 0.45),
+  makeMockHex('m9', 'Mengwi', 'Kabupaten Badung', 500, 0.45),
+  // Kuta-like: only 1 hot hex (score 90, pop 2000) + 1 warm hex (score 75) -> avg 82.5
+  makeMockHex('k1', 'Kuta', 'Kabupaten Badung', 2000, 0.90),
+  makeMockHex('k2', 'Kuta', 'Kabupaten Badung', 1500, 0.75),
+];
+
+const rankByHot = calculateAreaRankings(syntheticFeatures, EXPLICIT_WEIGHTS, undefined, 'hot', 80);
+const rankByHotPop = calculateAreaRankings(syntheticFeatures, EXPLICIT_WEIGHTS, undefined, 'hotPop', 80);
+const rankByAvg = calculateAreaRankings(syntheticFeatures, EXPLICIT_WEIGHTS, undefined, 'avg', 80);
+assert.strictEqual(rankByHot[0].kecamatan, 'Mengwi', 'Hotspot count mode must rank Mengwi first');
+assert.strictEqual(rankByHot[0].hotHexCount, 4);
+assert.strictEqual(rankByHotPop[0].kecamatan, 'Mengwi', 'Hotspot population mode must rank Mengwi first');
+assert.strictEqual(rankByHotPop[0].hotPopulation, 16000);
+assert.strictEqual(rankByAvg[0].kecamatan, 'Kuta', 'Average score mode must rank Kuta first');
+console.log('✓ hotspot ranking modes (hot vs hotPop vs avg) passed');
+
+// 16. Test contact URL/phone XSS sanitization, confidence priority in candidates, and WA summary (D1)
+assert.strictEqual(getSafeHttpUrl('javascript:alert(1)'), null, 'Must reject javascript: scheme');
+assert.strictEqual(getSafeHttpUrl('data:text/html,<script>'), null, 'Must reject data: scheme');
+assert.strictEqual(getSafeHttpUrl('https://evil.com/"><script>alert(1)</script>'), null, 'Must reject quote/script injection');
+assert.strictEqual(getSafeHttpUrl('https://villa-bali.example.com/contact?ref=1'), 'https://villa-bali.example.com/contact?ref=1');
+assert.strictEqual(sanitizeTelHref('+62 361-123 "><script>'), 'tel:+62361123');
+assert.strictEqual(sanitizeTelHref('abc'), null);
+
+const confPlaces = [
+  { id: 'low', h3_index: 'hex1', name: 'Hotel Low Conf', category: 'hotel', lat: -8.65, lon: 115.20, confidence: 0.55 },
+  { id: 'high', h3_index: 'hex1', name: 'Hotel High Conf', category: 'hotel', lat: -8.651, lon: 115.201, confidence: 0.96 },
+  { id: 'extra', h3_index: 'hex2', name: 'Cafe Extra', category: 'kuliner', lat: -8.652, lon: 115.202, confidence: 0.85 },
+];
+const topTwo = selectDiverseCandidates(confPlaces, 2);
+assert.strictEqual(topTwo[0].id, 'high', 'Highest confidence place must be prioritized inside bucket');
+
+const waWithContacts = formatRouteWhatsAppSummary(
+  [
+    {
+      id: '1',
+      name: 'Villa Bagus',
+      category: 'hotel',
+      lat: -8.65,
+      lon: 115.20,
+      stopNumber: 1,
+      timeWindow: '09:00 - 09:25',
+      phone: '+62361999888',
+      website: 'https://villabagus.example.com',
+    },
+    {
+      id: '2',
+      name: 'Kafe XSS',
+      category: 'kuliner',
+      lat: -8.66,
+      lon: 115.21,
+      stopNumber: 2,
+      timeWindow: '09:30 - 09:55',
+      website: 'javascript:alert(1)',
+    },
+  ],
+  { totalDistanceKm: 1.2, estimatedDurationMin: 4 },
+  'Kuta'
+);
+assert(waWithContacts.includes('Tel: +62361999888'), 'WA summary must include phone number');
+assert(waWithContacts.includes('Web: https://villabagus.example.com/'), 'WA summary must include safe website');
+assert(!waWithContacts.includes('javascript:'), 'WA summary must strip unsafe website links');
+console.log('✓ contact sanitization, confidence routing priority, and safe WA summary passed');
 
 console.log('\nAll unit tests passed successfully!');

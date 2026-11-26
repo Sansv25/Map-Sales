@@ -118,9 +118,15 @@ def load_places():
     for i in range(0, total, batch_size):
         batch = tuples[i : i + batch_size]
         execute_values(cur, insert_query, batch, page_size=batch_size)
-        conn.commit()
         if (i + len(batch)) % 10000 == 0 or (i + len(batch)) == total:
             print(f"  Upserted {i + len(batch):,} / {total:,} places ({time.time() - start_time:.1f}s)...")
+
+    # Purge stale v1 places (removed banks/ATMs/bimbel/low-conf/closed) atomically before commit
+    valid_ids = [t[0] for t in tuples]
+    cur.execute("DELETE FROM poi_places WHERE NOT (id = ANY(%s));", (valid_ids,))
+    deleted_stale = cur.rowcount
+    conn.commit()
+    print(f"Purged {deleted_stale:,} stale POI rows no longer in places_detail.parquet.")
 
     cur.execute("SELECT count(*) FROM poi_places;")
     count = cur.fetchone()[0]
