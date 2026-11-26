@@ -12,7 +12,6 @@ import json
 from collections import defaultdict
 from typing import Any, Optional
 import pandas as pd
-import overturemaps
 import h3
 
 from config import DATA_DIR, BALI_BBOX_TUPLE, H3_RESOLUTION
@@ -95,6 +94,8 @@ def categorize_poi(basic_cat: Optional[str], taxonomy: Optional[dict[str, Any]])
 
 
 def extract_triggers():
+    import overturemaps
+
     print("=== 04_triggers: Extracting Named POI Triggers from Overture Places ===")
     start_time = time.time()
 

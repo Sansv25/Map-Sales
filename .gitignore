@@ -47,6 +47,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local temp & unrelated workspace files
+# local temp
 supabase/.temp/
-Data_Sovenir.xlsx

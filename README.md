@@ -8,31 +8,32 @@ Aplikasi ini membantu tim sales menjawab: *"Area mana yang paling potensial untu
 
 ## 📌 Model Skor Peluang (6 Layer Data Terbuka)
 
-Grid menggunakan **H3 Resolusi 8** (~0,74 km² per cell, 8.700 hexagon daratan Bali). Tiap hexagon memiliki 6 komponen yang dinormalisasi ke skala **0.0 – 1.0 (percentile rank)** di seluruh Bali:
+Grid menggunakan **H3 Resolusi 8** (~0,74 km² per cell, 8.700 hexagon daratan Bali). Tiap hexagon memiliki 6 komponen terkalibrasi (`log1p` untuk data hitungan, percentile untuk daya beli/Ookla):
 
 | Komponen | Arti | Bobot Default | Sumber Data |
 |---|---|---|---|
-| **`building`** | Kepadatan bangunan fisik & komersial | **0.25** (25%) | Overture Maps Foundation (`theme=buildings`) |
-| **`population`** | Estimasi jumlah penduduk tetap | **0.20** (20%) | WorldPop 100m High-Resolution Raster |
-| **`trigger`** | Kepadatan POI pemicu (hotel/villa, kuliner, kantor, sekolah, kampus) | **0.20** (20%) | Overture Maps (`theme=places`) — 55.858 tempat |
-| **`internet_gap`** | Celah kualitas internet ($1 - \text{rank kecepatan}$ Ookla) | **0.15** (15%) | Ookla Speedtest® Open Data (Fixed + Mobile) |
+| **`building`** | Kepadatan bangunan fisik & komersial (`log1p`) | **0.25** (25%) | Overture Maps Foundation (`theme=buildings`) |
+| **`population`** | Estimasi jumlah penduduk tetap (`log1p`) | **0.20** (20%) | WorldPop 100m High-Resolution Raster |
+| **`trigger`** | Kepadatan POI pemicu ber-confidence tinggi (`log1p`) | **0.20** (20%) | Overture Maps (`theme=places`) — 34.265 tempat terverifikasi |
+| **`internet_gap`** | Celah internet Ookla *(nonaktif default via `NEXT_PUBLIC_ENABLE_OOKLA=false`)* | **0.15** (0% saat off) | Ookla Speedtest® Open Data (`2026 Q3`, min 5 tes) |
 | **`pln`** | Kesiapan infrastruktur tiang listrik & gardu PLN | **0.10** (10%) | Overture Maps (`theme=infrastructure`) |
-| **`economy`** | Daya beli konsumsi per kapita bulanan | **0.10** (10%) | Badan Pusat Statistik (BPS) Provinsi Bali 2024 |
+| **`economy`** | Daya beli konsumsi per kapita bulanan (`bps_spending.csv`) | **0.10** (10%) | Badan Pusat Statistik (BPS) Provinsi Bali 2024 |
 
-$$\text{Skor} = \left( \sum (\text{bobot} \times \text{komponen}) \right) \times 100$$
+$$\text{Skor} = \left( \frac{\sum (\text{bobot} \times \text{komponen})}{\sum \text{bobot}} \right) \times 100$$
+
+> *Catatan: Ranking wilayah tersedia di tingkat **Kabupaten & Kecamatan** (kolom `desa` dibiarkan `null` karena sumber geoBoundaries resmi belum menyertakan batas ADM4 Bali).*
 
 ---
 
 ## ✨ Fitur Utama
 
-- **Heatmap H3 Interaktif + 4 Preset Strategi:** Slider bobot dinamis 0ms di klien beserta preset instan (*Seimbang*, *Perumahan*, *Villa & Bisnis*, *Blank Spot*).
-- **Multi-Hexagon Canvassing (Maks. 5 Hexagon):** Klik hingga 5 hexagon sekaligus; area terpilih menjadi 100% transparan agar jalanan dan pin POI tampil jelas.
-- **Garis Rute Canvassing GPS (2-Opt TSP + OSRM):** Mengurutkan hingga 15 stop prospek berimbang lintas kategori/hexagon dengan optimasi 2-Opt anti-zigzag dan menggambar polyline jalan raya nyata lengkap dengan badge urutan stop & estimasi waktu.
-- **Ekspor Rute Multi-Stop ke Google Maps & WhatsApp:** Sekali klik buka rute navigasi *turn-by-turn* di Google Maps atau salin *checklist* kunjungan siap kirim ke WhatsApp.
-- **Global Search (55.858 Tempat & Kecamatan):** Pencarian cepat dengan indeks GIN trigram PostgreSQL (`/api/search`).
-- **Radar 1 km (`/api/nearby`):** Pindai prospek usaha terdekat dalam radius 1 km dari GPS HP atau titik tengah peta.
-- **Bot ICONNET AI (`/api/chat`):** Asisten perencanaan strategi rute berbasis NVIDIA NIM.
-- **Info Last Update (`WITA`):** Menampilkan tanggal pembaruan terakhir masing-masing hexagon saat diklik.
+- **Heatmap H3 GPU & 4 Preset Strategi:** Pewarnaan langsung via shader MapLibre dengan ambang kuantil dinamis (`p50/p80/p95`) dan preset strategi (*Seimbang*, *Perumahan*, *Villa & Bisnis*, *Jalur PLN Padat*).
+- **Ranking Kecamatan Titik Panas:** Urutkan kecamatan berdasarkan jumlah hexagon panas (`P90+`), penduduk di titik panas, atau skor rata-rata, lengkap dengan ekspor CSV.
+- **Multi-Hexagon Canvassing (Maks. 5 Hexagon) + Kontak Tempat:** Klik hingga 5 hexagon sekaligus dan lihat prospek lengkap dengan alamat, tombol telepon (`tel:`), tautan situs web tervalidasi, serta log kunjungan lapangan opsional ber-PIN (`SALES_PIN`).
+- **Garis Rute Canvassing GPS (2-Opt TSP + OSRM):** Mengurutkan hingga 15 stop berimbang lintas kategori/hexagon (prioritas `confidence` tertinggi) dengan polyline jalan raya nyata, ekspor Google Maps multi-stop, dan salin checklist WhatsApp beserta kontak.
+- **Global Search (34.265 Tempat & Kecamatan) & Radar 1 km:** Pencarian cepat dengan indeks GIN trigram (`/api/search`) dan pindai area terdekat (`/api/nearby`).
+- **Bot ICONNET AI (`/api/chat`):** Asisten strategi rute berbasis NVIDIA NIM (peta & rute GPS tetap berjalan penuh meski Bot AI nonaktif).
+- **Info Last Update (`WITA`):** Menampilkan tanggal pembaruan data terbaru di footer dan panel detail.
 
 ---
 
@@ -40,22 +41,25 @@ $$\text{Skor} = \left( \sum (\text{bobot} \times \text{komponen}) \right) \times
 
 ```text
 [Pipeline Data Python]
-  Overture (Buildings, Places, Infrastructure) + WorldPop + Ookla + geoBoundaries + BPS
+  Overture (Buildings, Places, Infrastructure) + WorldPop + Ookla + geoBoundaries + BPS CSV
       │
-      ▼ (DuckDB / GeoPandas / rasterstats / h3)
-  Supabase (Postgres + PostGIS: tabel hex_scores & poi_places)
+      ▼ (DuckDB / GeoPandas / rasterstats / h3 / log1p)
+  Supabase (Postgres + PostGIS: tabel hex_scores, poi_places, visits)
       │
-      ▼ (RPC get_hexes_geojson() + Trigram/Spatial Indexes)
-[Next.js 16 App Router (Turbopack)]
-  ├── /api/hexes   (Cache 1 jam + ETag + gzip)
-  ├── /api/places  (Stratified balanced query per hexagon & kategori)
-  ├── /api/search  (Pencarian 55k+ POI via pg_trgm)
-  ├── /api/nearby  (Radar radius 1 km berbasis Haversine SQL)
-  ├── /api/route   (NN + 2-Opt TSP + OSRM street geometry & legs)
-  └── /api/chat    (Bot ICONNET route advisor via NVIDIA NIM)
+      ▼ (RPC get_hexes_compact() + Trigram/Spatial Indexes)
+[Next.js 16 App Router (Turbopack + proxy.ts)]
+  ├── /api/hexes      (Tuple kompak H3 + Single-layer cache + SHA-1 ETag + gzip)
+  ├── /api/places     (Stratified balanced query + confidence ordering + kontak)
+  ├── /api/search     (Pencarian 34k+ POI via pg_trgm)
+  ├── /api/nearby     (Radar radius 1 km berbasis Haversine SQL)
+  ├── /api/route      (NN + 2-Opt TSP + OSRM street geometry & legs)
+  ├── /api/chat       (Bot ICONNET route advisor + runtime availability check)
+  ├── /api/auth/pin   (Verifikasi PIN sales -> cookie sesi HttpOnly HMAC)
+  ├── /api/visits     (Log status kunjungan sales dilindungi proxy.ts + PIN)
+  └── /api/revalidate (Invalidasi tag cache on-demand dari pipeline)
       │
       ▼
-  Klien Browser (React 19 + MapLibre GL JS + OpenFreeMap tiles)
+  Klien Browser (React 19 + MapLibre GL JS + h3-js + OpenFreeMap tiles)
 ```
 
 ---
@@ -89,12 +93,17 @@ NVIDIA_MODEL=nvidia/nemotron-3.5-bolt-e4b
 ```
 
 ### 3. Setup Database Supabase
-Jalankan file migrasi di `supabase/migrations/` secara berurutan di Supabase SQL Editor (atau via CLI):
+Jalankan seluruh file migrasi di `supabase/migrations/` secara berurutan di Supabase SQL Editor (atau via skrip):
 1. `20261123000001_create_hex_scores.sql`
 2. `20261125000001_sync_full_schema.sql`
 3. `20261125000002_include_updated_at_in_rpc.sql`
 4. `20261125000003_add_search_and_nearby_indexes.sql`
 5. `20261126000001_app_readonly_role.sql` *(setelahnya jalankan `ALTER ROLE app_readonly PASSWORD '...'` di SQL Editor)*
+6. `20261126000002_get_hexes_compact.sql`
+7. `20261126000003_poi_enrichment.sql`
+8. `20261126000004_visits_tracking.sql`
+
+> Dokumentasi desain lengkap tersedia di [`docs/`](docs/): [`PRD-peta-peluang-wifi-bali.md`](docs/PRD-peta-peluang-wifi-bali.md), [`RULES-peta-peluang-wifi-bali.md`](docs/RULES-peta-peluang-wifi-bali.md), dan [`EXECUTION-BRIEF-peta-peluang-wifi-bali.md`](docs/EXECUTION-BRIEF-peta-peluang-wifi-bali.md).
 
 ### 4. Verifikasi & Jalankan Web
 ```bash

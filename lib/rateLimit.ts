@@ -1,6 +1,5 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
-import { NextResponse } from 'next/server';
 
 type Window = Parameters<typeof Ratelimit.slidingWindow>[1];
 const limiters = new Map<string, Ratelimit>();
@@ -28,7 +27,7 @@ export async function rateLimit(
   name: string,
   max: number,
   window: Window
-): Promise<NextResponse | null> {
+): Promise<Response | null> {
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
     if (process.env.NODE_ENV === 'production') {
       console.warn(`Rate limit nonaktif (${name}): env Upstash belum diset`);
@@ -41,7 +40,7 @@ export async function rateLimit(
     const { success } = await getLimiter(name, max, window).limit(`${name}:${ip}`);
     return success
       ? null
-      : NextResponse.json(
+      : Response.json(
           { error: 'Terlalu banyak permintaan. Coba lagi sebentar lagi.' },
           { status: 429 }
         );

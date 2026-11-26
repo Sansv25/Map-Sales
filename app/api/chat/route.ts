@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, connection } from 'next/server';
 import { sanitizeMessages, SafeMessage } from '@/lib/chatGuard';
 import { rateLimit } from '@/lib/rateLimit';
 import { OOKLA_ENABLED } from '@/lib/scoring';
@@ -47,6 +47,13 @@ interface RequestBody {
 }
 
 const cleanName = (s: unknown) => (typeof s === 'string' ? s.slice(0, 120) : '');
+
+export async function GET() {
+  await connection();
+  return NextResponse.json({
+    configured: Boolean(process.env.NVIDIA_API_KEY?.trim()),
+  });
+}
 
 export async function POST(req: Request) {
   const limited = await rateLimit(req, 'chat', 10, '1 m');
