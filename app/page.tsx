@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
 import Header from '@/components/Header';
 import HexDetail from '@/components/HexDetail';
@@ -10,8 +10,29 @@ import WeightPanel from '@/components/WeightPanel';
 import RankingTable from '@/components/RankingTable';
 import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
 import { DEFAULT_SCORING_WEIGHTS, calculateHexScore, calculateAreaRankings, AreaRankingItem } from '@/lib/scoring';
+import { CompactHexPayload, compactToFeatureCollection } from '@/lib/hexData';
 import { OrderedStop, PlaceItem } from '@/lib/routing';
 import { Loader2, AlertTriangle, RefreshCw, Sliders, Trophy, Map as MapIcon, Eye, Route, LocateFixed } from 'lucide-react';
+
+function parseDataSourceHeader(headerVal: string | null): 'db' | 'static' | null {
+  return headerVal === 'db' || headerVal === 'static' ? headerVal : null;
+}
+
+function decodeHexPayload(raw: unknown): { geojson: HexFeatureCollection; updatedAt: string | null } {
+  if (raw && typeof raw === 'object' && 'v' in raw && (raw as CompactHexPayload).v === 1) {
+    const compact = raw as CompactHexPayload;
+    return {
+      geojson: compactToFeatureCollection(compact),
+      updatedAt: compact.updated_at ?? null,
+    };
+  }
+  const fc = raw as HexFeatureCollection;
+  const firstUpdatedAt = fc?.features?.[0]?.properties?.updated_at ?? null;
+  return {
+    geojson: fc,
+    updatedAt: typeof firstUpdatedAt === 'string' ? firstUpdatedAt : null,
+  };
+}
 
 const Map = dynamic(() => import('@/components/Map'), {
   ssr: false,
@@ -27,9 +48,11 @@ const Map = dynamic(() => import('@/components/Map'), {
 
 export default function Home() {
   const [data, setData] = useState<HexFeatureCollection | null>(null);
+  const [dataSource, setDataSource] = useState<'db' | 'static' | null>(null);
+  const [dataUpdatedAt, setDataUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedHexes, setSelectedHexes] = useState<HexProperties[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedKabupaten, setSelectedKabupaten] = useState<string>('ALL');
   const [weights, setWeights] = useState<ScoringWeights>(DEFAULT_SCORING_WEIGHTS);
   
@@ -57,56 +80,74 @@ export default function Home() {
     setRouteInfo(null);
   };
 
-  // Toggle selection of a hexagon (up to 5 max) and invalidate stale route lines
-  const handleToggleSelectHex = (hex: HexProperties) => {
-    const exists = selectedHexes.some((h) => h.h3_index === hex.h3_index);
-    if (!exists && selectedHexes.length >= 5) {
+  // Toggle selection of a hexagon by H3 ID (up to 5 max) and invalidate stale route lines
+  const handleToggleSelectHex = (h3Index: string) => {
+    const exists = selectedIds.includes(h3Index);
+    if (!exists && selectedIds.length >= 5) {
       alert('Maksimal 5 hexagon dapat dipilih bersamaan untuk membuat zona canvassing.');
       return;
     }
-    setSelectedHexes((prev) =>
-      exists ? prev.filter((h) => h.h3_index !== hex.h3_index) : [...prev, hex]
+    setSelectedIds((prev) =>
+      exists ? prev.filter((id) => id !== h3Index) : [...prev, h3Index]
     );
     handleClearRoute();
     setIsChatOpen(false);
   };
 
   const handleRemoveHex = (h3Index: string) => {
-    setSelectedHexes((prev) => prev.filter((h) => h.h3_index !== h3Index));
+    setSelectedIds((prev) => prev.filter((id) => id !== h3Index));
     handleClearRoute();
   };
 
   const handleClearAllHexes = () => {
-    setSelectedHexes([]);
+    setSelectedIds([]);
     handleClearRoute();
   };
 
-  // Fetch GeoJSON from /api/hexes
+  // Fetch compact H3 payload from /api/hexes and reconstruct polygons on client
   useEffect(() => {
     let isMounted = true;
 
-    async function fetchHexesWithCacheRecovery(): Promise<HexFeatureCollection> {
+    async function fetchHexesWithCacheRecovery(): Promise<{
+      geojson: HexFeatureCollection;
+      source: 'db' | 'static' | null;
+      updatedAt: string | null;
+    }> {
       const res = await fetch('/api/hexes');
       if (!res.ok) {
         throw new Error(`HTTP error ${res.status}: Gagal memuat data hexagon`);
       }
       try {
-        return await res.json();
+        const raw = await res.json();
+        const { geojson, updatedAt } = decodeHexPayload(raw);
+        return {
+          geojson,
+          source: parseDataSourceHeader(res.headers.get('x-data-source')),
+          updatedAt,
+        };
       } catch {
         // Recover automatically if browser HTTP cache held an older corrupted payload
         const freshRes = await fetch('/api/hexes', { cache: 'reload' });
         if (!freshRes.ok) {
           throw new Error(`HTTP error ${freshRes.status}: Gagal memuat data hexagon`);
         }
-        return await freshRes.json();
+        const raw = await freshRes.json();
+        const { geojson, updatedAt } = decodeHexPayload(raw);
+        return {
+          geojson,
+          source: parseDataSourceHeader(freshRes.headers.get('x-data-source')),
+          updatedAt,
+        };
       }
     }
 
     async function loadHexes() {
       try {
-        const geojson = await fetchHexesWithCacheRecovery();
+        const { geojson, source, updatedAt } = await fetchHexesWithCacheRecovery();
         if (isMounted) {
           setData(geojson);
+          setDataSource(source);
+          setDataUpdatedAt(updatedAt);
           setLoading(false);
         }
       } catch (err) {
@@ -129,12 +170,20 @@ export default function Home() {
     setLoading(true);
     setError(null);
     fetch('/api/hexes', { cache: 'reload' })
-      .then((res) => {
+      .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-        return res.json();
+        const raw = await res.json();
+        const { geojson, updatedAt } = decodeHexPayload(raw);
+        return {
+          geojson,
+          source: parseDataSourceHeader(res.headers.get('x-data-source')),
+          updatedAt,
+        };
       })
-      .then((geojson) => {
+      .then(({ geojson, source, updatedAt }) => {
         setData(geojson);
+        setDataSource(source);
+        setDataUpdatedAt(updatedAt);
         setLoading(false);
       })
       .catch((err) => {
@@ -155,27 +204,44 @@ export default function Home() {
     return Array.from(set).sort();
   }, [data]);
 
-  // Recalculate scores instantly on client whenever weights change
+  const deferredWeights = useDeferredValue(weights);
+
+  // Recalculate scores with deferred weights so slider stays smooth while GPU shaders update immediately
   const computedData = useMemo(() => {
     if (!data) return null;
     const features = data.features.map((f) => ({
       ...f,
       properties: {
         ...f.properties,
-        score: calculateHexScore(f.properties, weights),
+        score: calculateHexScore(f.properties, deferredWeights),
       },
     }));
     return {
       type: 'FeatureCollection' as const,
       features,
     };
-  }, [data, weights]);
+  }, [data, deferredWeights]);
+
+  // Index computed features by H3 ID so selectedHexes always reflects the active slider weights
+  const featureById = useMemo(() => {
+    const map = new globalThis.Map<string, HexProperties>();
+    if (!computedData) return map;
+    for (const f of computedData.features) {
+      map.set(f.properties.h3_index, f.properties);
+    }
+    return map;
+  }, [computedData]);
+
+  const selectedHexes = useMemo(
+    () => selectedIds.map((id) => featureById.get(id)).filter((p): p is HexProperties => Boolean(p)),
+    [selectedIds, featureById]
+  );
 
   // Recalculate Area Rankings instantly on client
   const areaRankings = useMemo(() => {
     if (!computedData) return [];
-    return calculateAreaRankings(computedData.features, weights, selectedKabupaten);
-  }, [computedData, weights, selectedKabupaten]);
+    return calculateAreaRankings(computedData.features, deferredWeights, selectedKabupaten);
+  }, [computedData, deferredWeights, selectedKabupaten]);
 
   // Handle click on Area in Ranking Table or Search
   const handleSelectArea = (area: AreaRankingItem) => {
@@ -194,7 +260,7 @@ export default function Home() {
         .sort((a, b) => (b.properties.score || 0) - (a.properties.score || 0));
 
       if (hexesInKec.length > 0) {
-        setSelectedHexes([hexesInKec[0].properties]);
+        setSelectedIds([hexesInKec[0].properties.h3_index]);
         handleClearRoute();
       }
     }
@@ -205,15 +271,10 @@ export default function Home() {
     setFlyToZoom(16.2);
     setFlyToCoords([place.lon, place.lat]);
 
-    if (computedData && place.h3_index) {
-      const matchedFeature = computedData.features.find(
-        (f) => f.properties.h3_index === place.h3_index
-      );
-      if (matchedFeature) {
-        setSelectedHexes([matchedFeature.properties]);
-        handleClearRoute();
-        setIsChatOpen(false);
-      }
+    if (place.h3_index && featureById.has(place.h3_index)) {
+      setSelectedIds([place.h3_index]);
+      handleClearRoute();
+      setIsChatOpen(false);
     }
 
     if (typeof window !== 'undefined') {
@@ -265,13 +326,12 @@ export default function Home() {
         return;
       }
 
-      const hexProps: HexProperties[] = h3Ids
-        .map((id) => computedData.features.find((f) => f.properties.h3_index === id)?.properties)
-        .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      const matchedIds = h3Ids
+        .filter((id) => featureById.has(id))
         .slice(0, 5);
 
-      if (hexProps.length > 0) {
-        setSelectedHexes(hexProps);
+      if (matchedIds.length > 0) {
+        setSelectedIds(matchedIds);
         handleClearRoute();
         setFlyToZoom(15.0);
         setFlyToCoords([target.lon, target.lat]);
@@ -297,6 +357,17 @@ export default function Home() {
         onSelectSearchPlace={handleSelectSearchPlace}
         onSelectSearchArea={handleSelectArea}
       />
+
+      {/* Static Fallback Warning Banner */}
+      {dataSource === 'static' && (
+        <div
+          role="status"
+          className="w-full bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-xs font-medium text-amber-900 flex items-center justify-center gap-2 shrink-0"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span>Menampilkan data cadangan; mungkin bukan yang terbaru.</span>
+        </div>
+      )}
 
       {/* 2. Main Map Canvas Area */}
       <main className="relative flex-1 w-full h-full overflow-hidden">
@@ -333,7 +404,8 @@ export default function Home() {
 
         {/* MapLibre Interactive Map */}
         <Map
-          data={computedData}
+          data={data}
+          weights={weights}
           selectedHexes={selectedHexes}
           onToggleSelectHex={handleToggleSelectHex}
           onClearSelection={handleClearAllHexes}
@@ -466,7 +538,7 @@ export default function Home() {
           isOpen={Boolean(selectedHexes.length > 0 || isChatOpen)}
           initialTab={isChatOpen && selectedHexes.length === 0 ? 'chat' : 'places'}
           onClose={() => {
-            setSelectedHexes([]);
+            setSelectedIds([]);
             setIsChatOpen(false);
           }}
           externalPrompt={botExternalPrompt}
@@ -503,7 +575,7 @@ export default function Home() {
       </main>
 
       {/* 3. Footer Attribution & Legal Disclaimer */}
-      <FooterAttribution />
+      <FooterAttribution updatedAt={dataUpdatedAt} />
     </div>
   );
 }

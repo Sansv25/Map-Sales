@@ -14,6 +14,8 @@ import {
 } from '../lib/routing.ts';
 import { sanitizeMessages } from '../lib/chatGuard.ts';
 import { escapeLike, parseAndValidateH3List, MAX_SELECTED_HEX } from '../lib/queryValidation.ts';
+import { makeStrongHexEtag } from '../lib/hexCache.ts';
+import { compactToFeatureCollection } from '../lib/hexData.ts';
 
 console.log('Running scoring, routing, and security unit tests...');
 
@@ -228,5 +230,80 @@ assert.strictEqual(tooMany.ok, false, 'More than MAX_SELECTED_HEX must be reject
 const fiveOk = parseAndValidateH3List(sixHexes.split(',').slice(0, 5).join(','), MAX_SELECTED_HEX);
 assert.strictEqual(fiveOk.ok, true, '5 valid H3 indices should pass');
 console.log('✓ escapeLike & MAX_SELECTED_HEX query validation passed');
+
+// 12. Test strong ETag detects single-byte changes beyond offset 4096 (C3 regression)
+const padding = 'x'.repeat(4500);
+const payloadA = `{"data":"${padding}A"}`;
+const payloadB = `{"data":"${padding}B"}`;
+assert.strictEqual(payloadA.length, payloadB.length, 'Test payloads must share identical length');
+assert.strictEqual(
+  payloadA.slice(0, 4096),
+  payloadB.slice(0, 4096),
+  'First 4096 bytes must match to guard against prefix-hash regression'
+);
+assert.notStrictEqual(
+  makeStrongHexEtag(payloadA),
+  makeStrongHexEtag(payloadB),
+  'Strong ETag must change when a single byte beyond 4096 chars changes'
+);
+assert.strictEqual(makeStrongHexEtag(payloadA), makeStrongHexEtag(payloadA), 'Strong ETag must be deterministic');
+console.log('✓ makeStrongHexEtag full-payload byte sensitivity passed');
+
+// 13. Test compact payload H3 reconstruction & dynamic weight recalculation (C2 & B5 regression)
+const compactSample = {
+  v: 1,
+  updated_at: '2026-11-26T05:00:00.000Z',
+  rows: [
+    [
+      '8895a4c351fffff',
+      'Kota Denpasar',
+      'Denpasar Selatan',
+      420,
+      3100,
+      18,
+      { kampus: 1, sekolah: 4, kantor: 5, hotel: 3, kuliner: 5 },
+      22000,
+      false,
+      0.9,
+      0.2,
+      0.8,
+      0.5,
+      0.7,
+      0.85,
+      12,
+      1950000,
+      false,
+    ],
+  ],
+};
+const reconstructed = compactToFeatureCollection(compactSample);
+assert.strictEqual(reconstructed.features.length, 1);
+const ring = reconstructed.features[0].geometry.coordinates[0];
+assert.strictEqual(ring.length, 7, 'H3 GeoJSON boundary ring must contain 7 closed vertices');
+assert.deepStrictEqual(ring[0], ring[ring.length - 1], 'Polygon ring must be closed');
+assert(ring[0][0] > 114 && ring[0][0] < 116, 'Reconstructed longitude must fall inside Bali');
+assert(ring[0][1] < -7.5 && ring[0][1] > -9.0, 'Reconstructed latitude must fall inside Bali');
+assert.strictEqual(reconstructed.features[0].properties.updated_at, '2026-11-26T05:00:00.000Z');
+
+const scoreBuildingOnly = calculateHexScore(reconstructed.features[0].properties, {
+  building: 1,
+  population: 0,
+  trigger: 0,
+  internet_gap: 0,
+  pln: 0,
+  economy: 0,
+});
+const scorePopulationOnly = calculateHexScore(reconstructed.features[0].properties, {
+  building: 0,
+  population: 1,
+  trigger: 0,
+  internet_gap: 0,
+  pln: 0,
+  economy: 0,
+});
+assert.strictEqual(scoreBuildingOnly, 90.0);
+assert.strictEqual(scorePopulationOnly, 20.0);
+assert.notStrictEqual(scoreBuildingOnly, scorePopulationOnly, 'Selected hex score must update dynamically with weights');
+console.log('✓ compactToFeatureCollection H3 ring & dynamic weight score recalculation passed');
 
 console.log('\nAll unit tests passed successfully!');

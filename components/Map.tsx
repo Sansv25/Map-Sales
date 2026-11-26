@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { HexFeatureCollection, HexProperties } from '@/lib/types';
+import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
+import { DEFAULT_SCORING_WEIGHTS } from '@/lib/scoring';
+import { fillColorExpression } from '@/lib/scoreExpression';
 import { PlaceItem, OrderedStop, escapeHtml } from '@/lib/routing';
 import { X, Sparkles, Route } from 'lucide-react';
 
 interface MapProps {
   data: HexFeatureCollection | null;
+  weights?: ScoringWeights;
   selectedHexes: HexProperties[];
-  onToggleSelectHex: (hex: HexProperties) => void;
+  onToggleSelectHex: (h3Index: string) => void;
   onClearSelection: () => void;
   filteredKabupaten?: string;
   flyToCoords?: [number, number] | null;
@@ -40,6 +43,7 @@ const CATEGORY_MAP: Record<string, { label: string; badge: string; need: string 
 
 export default function Map({
   data,
+  weights = DEFAULT_SCORING_WEIGHTS,
   selectedHexes,
   onToggleSelectHex,
   onClearSelection,
@@ -73,6 +77,7 @@ export default function Map({
   const selectedH3Key = useMemo(() => selectedH3Indices.join(','), [selectedH3Indices]);
 
   // Refs kept synced inside useEffect so React Compiler rules stay satisfied
+  const weightsRef = useRef(weights);
   const onToggleSelectHexRef = useRef(onToggleSelectHex);
   const onUserLocationChangeRef = useRef(onUserLocationChange);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
@@ -82,6 +87,7 @@ export default function Map({
   const routeStopsRef = useRef(routeStops);
 
   useEffect(() => {
+    weightsRef.current = weights;
     onToggleSelectHexRef.current = onToggleSelectHex;
     onUserLocationChangeRef.current = onUserLocationChange;
     onMapCenterChangeRef.current = onMapCenterChange;
@@ -89,7 +95,7 @@ export default function Map({
     heatmapOpacityRef.current = heatmapOpacity;
     routeGeoJsonRef.current = routeGeoJson;
     routeStopsRef.current = routeStops;
-  }, [onToggleSelectHex, onUserLocationChange, onMapCenterChange, selectedH3Indices, heatmapOpacity, routeGeoJson, routeStops]);
+  }, [weights, onToggleSelectHex, onUserLocationChange, onMapCenterChange, selectedH3Indices, heatmapOpacity, routeGeoJson, routeStops]);
 
   // Show Rich Popup on Map for a POI place (HTML-escaped to prevent XSS from external OSM/Overture names)
   const showPlacePopup = useCallback((map: maplibregl.Map, p: PlaceItem) => {
@@ -273,23 +279,7 @@ export default function Map({
         type: 'fill',
         source: 'bali-hexes',
         paint: {
-          'fill-color': [
-            'case',
-            ['==', ['get', 'excluded'], true],
-            '#cbd5e1',
-            [
-              'interpolate',
-              ['linear'],
-              ['get', 'score'],
-              20, '#10b981',
-              35, '#84cc16',
-              50, '#eab308',
-              65, '#f97316',
-              78, '#ea580c',
-              88, '#dc2626',
-              95, '#991b1b',
-            ],
-          ],
+          'fill-color': fillColorExpression(weightsRef.current),
           'fill-opacity': [
             'case',
             isSelectedExpr,
@@ -503,21 +493,13 @@ export default function Map({
       });
     }
 
-    // CLICK: Toggle selection of hexagon using ref so closure stays fresh
+    // CLICK: Toggle selection of hexagon by H3 ID using ref so closure stays fresh
     map.on('click', 'hex-fill', (e) => {
       if (!e.features || e.features.length === 0) return;
-      const feature = e.features[0];
-      const props = { ...(feature.properties as unknown as HexProperties) };
-
-      if (typeof props.trigger_breakdown === 'string') {
-        try {
-          props.trigger_breakdown = JSON.parse(props.trigger_breakdown);
-        } catch {
-          props.trigger_breakdown = { kampus: 0, sekolah: 0, kantor: 0, hotel: 0, kuliner: 0 };
-        }
+      const h3Index = e.features[0].properties?.h3_index;
+      if (typeof h3Index === 'string' && h3Index.length > 0) {
+        onToggleSelectHexRef.current(h3Index);
       }
-
-      onToggleSelectHexRef.current(props);
     });
 
     // DOUBLE CLICK: Zoom in to street level
@@ -707,6 +689,13 @@ export default function Map({
       ]);
     }
   }, [selectedH3Key, heatmapOpacity, mapLoaded]);
+
+  // Update fill-color dynamically via GPU paint expression when slider weights change
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded || !map.getLayer('hex-fill')) return;
+    map.setPaintProperty('hex-fill', 'fill-color', fillColorExpression(weights));
+  }, [weights, mapLoaded]);
 
   // Fly to Area or Place coordinates
   useEffect(() => {

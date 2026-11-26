@@ -5,8 +5,10 @@ into Supabase PostGIS hex_scores table.
 Idempotent: updates existing records on conflict (h3_index).
 """
 
+import os
 import time
 import json
+import requests
 from pathlib import Path
 import psycopg2
 from psycopg2.extras import execute_values
@@ -150,6 +152,16 @@ def load_to_supabase():
 
     cur.close()
     conn.close()
+
+    # Trigger Next.js on-demand cache revalidation when configured
+    reval_url = os.getenv("APP_REVALIDATE_URL")
+    reval_secret = os.getenv("REVALIDATE_SECRET")
+    if reval_url and reval_secret:
+        try:
+            resp = requests.post(reval_url, headers={"x-revalidate-secret": reval_secret}, timeout=15)
+            print(f"Triggered app cache revalidation ({reval_url}) -> HTTP {resp.status_code}")
+        except Exception as rev_err:
+            print(f"Warning: failed to trigger revalidation: {rev_err}")
 
     print(f"\nLoad completed successfully in {time.time() - start_time:.1f}s.")
 

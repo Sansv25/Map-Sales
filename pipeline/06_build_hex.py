@@ -15,11 +15,12 @@ Saves: data/hex_final.parquet, data/hex_final.geojson
 
 import time
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 import geopandas as gpd
 
-from config import DATA_DIR, MIN_BUILDING_THRESHOLD, DEFAULT_WEIGHTS, OOKLA_MISSING_INTERNET_GAP
+from config import DATA_DIR, REPO_ROOT, MIN_BUILDING_THRESHOLD, DEFAULT_WEIGHTS, OOKLA_MISSING_INTERNET_GAP
 
 # Official BPS Bali 2024: Rata-rata Pengeluaran Konsumsi per Kapita Sebulan (Rupiah)
 BPS_BALI_SPENDING = {
@@ -129,11 +130,47 @@ def build_final_hexes():
     df_merged.to_file(output_geojson, driver="GeoJSON")
     print(f"Saved final GeoJSON: {output_geojson}")
 
-    # Copy to public/data/bali_hexes.geojson for offline web fallback
-    public_geojson = Path("public/data/bali_hexes.geojson")
-    public_geojson.parent.mkdir(parents=True, exist_ok=True)
-    df_merged.to_file(public_geojson, driver="GeoJSON")
-    print(f"Updated public fallback: {public_geojson}")
+    # Write compact fallback JSON outside /public so raw 8.9MB GeoJSON is not served publicly
+    fallback_dir = REPO_ROOT / "data-fallback"
+    fallback_dir.mkdir(parents=True, exist_ok=True)
+    compact_file = fallback_dir / "bali_hexes.compact.json"
+    df_sorted = df_merged.sort_values("h3_index")
+    compact_rows = []
+    for _, row in df_sorted.iterrows():
+        tb = row["trigger_breakdown"]
+        if isinstance(tb, str):
+            try:
+                tb = json.loads(tb)
+            except Exception:
+                tb = {"kampus": 0, "sekolah": 0, "kantor": 0, "hotel": 0, "kuliner": 0}
+        ookla_speed = float(row["ookla_avg_down_kbps"]) if pd.notna(row["ookla_avg_down_kbps"]) else None
+        compact_rows.append([
+            row["h3_index"],
+            row["kabupaten"],
+            row["kecamatan"],
+            int(row["building_count"]),
+            int(round(float(row["population"]))),
+            int(row["trigger_count"]),
+            tb,
+            ookla_speed,
+            bool(row["ookla_missing"]),
+            float(row["c_building"]),
+            float(row["c_population"]),
+            float(row["c_trigger"]),
+            float(row["c_internet_gap"]),
+            float(row["c_pln"]),
+            float(row["c_economy"]),
+            int(row["pln_infra_count"]),
+            int(row["bps_spending"]),
+            bool(row["excluded"]),
+        ])
+    compact_payload = {
+        "v": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "rows": compact_rows,
+    }
+    compact_file.write_text(json.dumps(compact_payload, separators=(",", ":")), encoding="utf-8")
+    print(f"Updated compact static fallback: {compact_file}")
 
     print(f"\nProcessing completed in {time.time() - start_time:.1f}s.")
     print("=================== STATISTIK SUMMARY PIPELINE ===================")
