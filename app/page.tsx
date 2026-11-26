@@ -8,6 +8,7 @@ import Legend from '@/components/Legend';
 import FooterAttribution from '@/components/FooterAttribution';
 import WeightPanel from '@/components/WeightPanel';
 import RankingTable from '@/components/RankingTable';
+import CoverageMapModal from '@/components/CoverageMapModal';
 import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
 import {
   DEFAULT_SCORING_WEIGHTS,
@@ -20,7 +21,7 @@ import {
 } from '@/lib/scoring';
 import { CompactHexPayload, compactToFeatureCollection } from '@/lib/hexData';
 import { OrderedStop, PlaceItem } from '@/lib/routing';
-import { Loader2, AlertTriangle, RefreshCw, Sliders, Trophy, Map as MapIcon, Eye, Route, LocateFixed } from 'lucide-react';
+import { Loader2, AlertTriangle, RefreshCw, Sliders, Trophy, Map as MapIcon, Eye, Route, LocateFixed, Wifi } from 'lucide-react';
 
 function parseDataSourceHeader(headerVal: string | null): 'db' | 'static' | null {
   return headerVal === 'db' || headerVal === 'static' ? headerVal : null;
@@ -69,6 +70,7 @@ export default function Home() {
   const [isWeightPanelOpen, setIsWeightPanelOpen] = useState(false);
   const [isRankingTableOpen, setIsRankingTableOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isCoverageMapOpen, setIsCoverageMapOpen] = useState(false);
   const [mapStyle, setMapStyle] = useState<'liberty' | 'positron'>('liberty');
   const [heatmapOpacity, setHeatmapOpacity] = useState<number>(0.65);
   const [flyToCoords, setFlyToCoords] = useState<[number, number] | null>(null);
@@ -549,6 +551,20 @@ export default function Home() {
             <span className="hidden sm:inline">Radar 1 km</span>
             <span className="sm:hidden">1 km</span>
           </button>
+
+          <div className="w-px h-4 bg-slate-200 mx-0.5" />
+
+          {/* 6. Official Google My Maps ICONNET Coverage Viewer */}
+          <button
+            type="button"
+            onClick={() => setIsCoverageMapOpen(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 transition-all"
+            title="Buka peta referensi area tercover ICONNET (Google My Maps)"
+          >
+            <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="hidden sm:inline">Cover ICONNET</span>
+            <span className="sm:hidden">Cover</span>
+          </button>
         </div>
 
         {/* Weight Sliders Panel Drawer */}
@@ -573,6 +589,13 @@ export default function Home() {
 
         {/* Floating Legend (Collapsed by default to avoid overlapping scale) */}
         <Legend thresholds={scoreThresholds} />
+
+        {/* Google My Maps Official ICONNET Coverage Modal */}
+        <CoverageMapModal
+          isOpen={isCoverageMapOpen}
+          onClose={() => setIsCoverageMapOpen(false)}
+          mapCenter={mapCenter}
+        />
 
         {/* Unified Right Sidebar: Workspace (Metrik + Tempat Riil + Bot ICONNET Canvassing Route) */}
         <HexDetail
