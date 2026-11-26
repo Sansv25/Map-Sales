@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
+import { CoverageFilter, HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
 import { DEFAULT_SCORING_WEIGHTS } from '@/lib/scoring';
 import { PlaceItem, OrderedStop } from '@/lib/routing';
 import { showPlacePopup } from './map/placePopup';
@@ -23,6 +23,8 @@ interface MapProps {
   flyToZoom?: number;
   mapStyle?: 'liberty' | 'positron';
   heatmapOpacity?: number;
+  coverageFilter?: CoverageFilter;
+  showCoverageOverlay?: boolean;
   maxSelected?: number;
   routeGeoJson?: GeoJSON.Feature<GeoJSON.LineString> | null;
   routeStops?: OrderedStop[];
@@ -44,6 +46,8 @@ export default function Map({
   flyToZoom = 12.5,
   mapStyle = 'liberty',
   heatmapOpacity = 0.65,
+  coverageFilter = 'ALL',
+  showCoverageOverlay = true,
   maxSelected = 5,
   routeGeoJson = null,
   routeStops = [],
@@ -143,6 +147,8 @@ export default function Map({
     selectedH3Indices,
     selectedH3Key,
     heatmapOpacity,
+    coverageFilter,
+    showCoverageOverlay,
     routeGeoJson,
     routeStops,
     loadPoiPinsForHexes,

@@ -55,6 +55,7 @@ interface HexPlacesTabProps {
   routeTargetCount: number;
   userLocation: { lat: number; lon: number } | null;
   uniqueKecamatans: string[];
+  sitacWarningCount?: number;
   visits: Record<string, VisitRecord>;
   visitAuth: VisitAuthState;
   onPinLogin: (pin: string, repLabel: string) => Promise<string | null>;
@@ -98,6 +99,7 @@ export default function HexPlacesTab({
   routeTargetCount,
   userLocation,
   uniqueKecamatans,
+  sitacWarningCount = 0,
   visits,
   visitAuth,
   onPinLogin,
@@ -127,6 +129,12 @@ export default function HexPlacesTab({
 
   return (
     <div className="p-3.5 space-y-3">
+      {sitacWarningCount > 0 && (
+        <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-[11px] leading-snug">
+          <strong className="font-bold">⚠️ Peringatan SITAC ({sitacWarningCount} hex):</strong> Sebagian area terpilih masuk zona kendala perijinan/SITAC ICONNET. Konfirmasi status izin ODP/tiang sebelum janji instalasi.
+        </div>
+      )}
+
       {routeError && (
         <div className="p-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px]">
           {routeError}

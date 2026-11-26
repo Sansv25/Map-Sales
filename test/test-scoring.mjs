@@ -443,4 +443,66 @@ assert(waWithContacts.includes('Web: https://villabagus.example.com/'), 'WA summ
 assert(!waWithContacts.includes('javascript:'), 'WA summary must strip unsafe website links');
 console.log('✓ contact sanitization, confidence routing priority, and safe WA summary passed');
 
+// 17. Test Compact v2 ICONNET coverage decoding, v1 fallback compatibility, and coverageFilter rankings (D3)
+const baseCompactRowV1 = [
+  '8895a4c211fffff',
+  'Kota Denpasar',
+  'Denpasar Utara',
+  120,
+  900,
+  6,
+  { kampus: 1, sekolah: 1, kantor: 2, hotel: 1, kuliner: 1 },
+  24000,
+  false,
+  0.8,
+  0.7,
+  0.75,
+  0.6,
+  0.8,
+  0.85,
+  12,
+  1500000,
+  false,
+];
+
+const decodedV1 = compactToFeatureCollection({
+  v: 1,
+  updated_at: null,
+  rows: [baseCompactRowV1],
+});
+assert.strictEqual(decodedV1.features[0].properties.rfs_pct, 0);
+assert.strictEqual(decodedV1.features[0].properties.sitac_pct, 0);
+assert.strictEqual(decodedV1.features[0].properties.fat_count, 0);
+assert.strictEqual(decodedV1.features[0].properties.iconnet_status, 'uncovered');
+
+const decodedV2 = compactToFeatureCollection({
+  v: 2,
+  updated_at: '2026-11-26T00:00:00Z',
+  rows: [
+    [...baseCompactRowV1, 0.85, 0.0, 3, 'rfs'],
+    [...baseCompactRowV1.slice(0, 2), 'Denpasar Selatan', ...baseCompactRowV1.slice(3), 0.12, 0.45, 0, 'sitac_issue'],
+    [...baseCompactRowV1.slice(0, 2), 'Kuta', ...baseCompactRowV1.slice(3), 0.0, 0.0, 0, 'uncovered'],
+  ],
+});
+assert.strictEqual(decodedV2.features[0].properties.rfs_pct, 0.85);
+assert.strictEqual(decodedV2.features[0].properties.fat_count, 3);
+assert.strictEqual(decodedV2.features[0].properties.iconnet_status, 'rfs');
+assert.strictEqual(decodedV2.features[1].properties.iconnet_status, 'sitac_issue');
+
+const rankRfs = calculateAreaRankings(decodedV2.features, EXPLICIT_WEIGHTS, 'ALL', 'hot', undefined, 'rfs');
+assert.strictEqual(rankRfs.length, 1);
+assert.strictEqual(rankRfs[0].kecamatan, 'Denpasar Utara');
+assert.strictEqual(rankRfs[0].rfsHexCount, 1);
+
+const rankUncovered = calculateAreaRankings(decodedV2.features, EXPLICIT_WEIGHTS, 'ALL', 'hot', undefined, 'uncovered');
+assert.strictEqual(rankUncovered.length, 1);
+assert.strictEqual(rankUncovered[0].kecamatan, 'Kuta');
+assert.strictEqual(rankUncovered[0].uncoveredHexCount, 1);
+
+const rankSitac = calculateAreaRankings(decodedV2.features, EXPLICIT_WEIGHTS, 'ALL', 'hot', undefined, 'sitac_issue');
+assert.strictEqual(rankSitac.length, 1);
+assert.strictEqual(rankSitac[0].kecamatan, 'Denpasar Selatan');
+assert.strictEqual(rankSitac[0].sitacHexCount, 1);
+console.log('✓ compact v2 ICONNET coverage decoding & coverageFilter rankings passed');
+
 console.log('\nAll unit tests passed successfully!');

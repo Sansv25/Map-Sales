@@ -27,5 +27,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install pyarrow pandas h3
-      - run: python -m unittest -v pipeline/test_categorize_poi.py
+      - run: pip install pyarrow pandas h3 geopandas shapely
+      - run: python -m unittest discover -s pipeline -p "test_*.py" -v

@@ -27,7 +27,7 @@ export default function Legend({ thresholds }: LegendProps) {
   ];
 
   return (
-    <div className="absolute bottom-6 left-4 z-10 bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 p-3 text-xs w-64 transition-all">
+    <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 p-3 text-xs w-64 transition-all pointer-events-auto">
       <div
         className="flex items-center justify-between cursor-pointer font-bold text-slate-800 pb-1"
         onClick={() => setCollapsed(!collapsed)}
@@ -55,6 +55,22 @@ export default function Legend({ thresholds }: LegendProps) {
               <span className="font-mono text-slate-400 text-[10px]">{item.range}</span>
             </div>
           ))}
+          <div className="pt-1.5 mt-1.5 border-t border-slate-100 space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 rounded shrink-0 border-2 border-emerald-600 bg-emerald-500/10" />
+                <span className="text-slate-700 font-medium">Sudah RFS (Garis Hijau)</span>
+              </div>
+              <span className="font-mono text-emerald-700 text-[10px]">Cover</span>
+            </div>
+            <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 rounded shrink-0 border-2 border-purple-600 bg-purple-500/10" />
+                <span className="text-slate-700 font-medium">Kendala SITAC (Ungu)</span>
+              </div>
+              <span className="font-mono text-purple-700 text-[10px]">Izin</span>
+            </div>
+          </div>
           <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-100 italic">
             *Grid: H3 Resolusi 8 (~0.74 km² per hexagon)
           </p>

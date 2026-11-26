@@ -9,7 +9,7 @@ import FooterAttribution from '@/components/FooterAttribution';
 import WeightPanel from '@/components/WeightPanel';
 import RankingTable from '@/components/RankingTable';
 import CoverageMapModal from '@/components/CoverageMapModal';
-import { HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
+import { CoverageFilter, HexFeatureCollection, HexProperties, ScoringWeights } from '@/lib/types';
 import {
   DEFAULT_SCORING_WEIGHTS,
   calculateHexScore,
@@ -28,7 +28,12 @@ function parseDataSourceHeader(headerVal: string | null): 'db' | 'static' | null
 }
 
 function decodeHexPayload(raw: unknown): { geojson: HexFeatureCollection; updatedAt: string | null } {
-  if (raw && typeof raw === 'object' && 'v' in raw && (raw as CompactHexPayload).v === 1) {
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'v' in raw &&
+    ((raw as CompactHexPayload).v === 1 || (raw as CompactHexPayload).v === 2)
+  ) {
     const compact = raw as CompactHexPayload;
     return {
       geojson: compactToFeatureCollection(compact),
@@ -63,6 +68,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedKabupaten, setSelectedKabupaten] = useState<string>('ALL');
+  const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>('ALL');
+  const [showCoverageOverlay, setShowCoverageOverlay] = useState<boolean>(true);
   const [rankingSortBy, setRankingSortBy] = useState<RankingSortMode>('hot');
   const [weights, setWeights] = useState<ScoringWeights>(DEFAULT_SCORING_WEIGHTS);
   
@@ -261,6 +268,22 @@ export default function Home() {
     };
   }, [computedData]);
 
+  // Count non-excluded hexagons per internal ICONNET coverage status (scoped by selected Kabupaten)
+  const coverageCounts = useMemo(() => {
+    const counts = { all: 0, rfs: 0, uncovered: 0, sitac: 0 };
+    if (!computedData) return counts;
+    for (const f of computedData.features) {
+      if (f.properties.excluded) continue;
+      if (selectedKabupaten !== 'ALL' && f.properties.kabupaten !== selectedKabupaten) continue;
+      counts.all += 1;
+      const st = f.properties.iconnet_status ?? 'uncovered';
+      if (st === 'rfs') counts.rfs += 1;
+      else if (st === 'sitac_issue') counts.sitac += 1;
+      else counts.uncovered += 1;
+    }
+    return counts;
+  }, [computedData, selectedKabupaten]);
+
   // Recalculate Area Rankings instantly on client
   const areaRankings = useMemo(() => {
     if (!computedData) return [];
@@ -269,9 +292,10 @@ export default function Home() {
       deferredWeights,
       selectedKabupaten,
       rankingSortBy,
-      hotThreshold
+      hotThreshold,
+      coverageFilter
     );
-  }, [computedData, deferredWeights, selectedKabupaten, rankingSortBy, hotThreshold]);
+  }, [computedData, deferredWeights, selectedKabupaten, rankingSortBy, hotThreshold, coverageFilter]);
 
   // Handle click on Area in Ranking Table or Search
   const handleSelectArea = (area: AreaRankingItem) => {
@@ -457,6 +481,8 @@ export default function Home() {
           flyToZoom={flyToZoom}
           mapStyle={mapStyle}
           heatmapOpacity={heatmapOpacity}
+          coverageFilter={coverageFilter}
+          showCoverageOverlay={showCoverageOverlay}
           maxSelected={5}
           routeGeoJson={routeGeoJson}
           routeStops={routeStops}
@@ -587,8 +613,59 @@ export default function Home() {
           onClose={() => setIsRankingTableOpen(false)}
         />
 
-        {/* Floating Legend (Collapsed by default to avoid overlapping scale) */}
-        <Legend thresholds={scoreThresholds} />
+        {/* Bottom-left Map Controls Dock: ICONNET Coverage Filter + Score Legend */}
+        <div className="absolute bottom-16 sm:bottom-7 left-3 sm:left-4 z-15 flex flex-col items-start gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]">
+          <div
+            role="group"
+            aria-label="Filter status coverage ICONNET"
+            className="pointer-events-auto flex flex-wrap items-center gap-1 p-1 bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 text-[11px] font-bold"
+          >
+            {(
+              [
+                { id: 'ALL', label: 'Semua', count: coverageCounts.all, dotClass: 'bg-slate-400', activeClass: 'bg-slate-900 text-white' },
+                { id: 'rfs', label: 'Sudah RFS', count: coverageCounts.rfs, dotClass: 'bg-emerald-500', activeClass: 'bg-emerald-700 text-white' },
+                { id: 'uncovered', label: 'Belum Cover', count: coverageCounts.uncovered, dotClass: 'bg-amber-500', activeClass: 'bg-amber-600 text-white' },
+                { id: 'sitac_issue', label: 'SITAC', count: coverageCounts.sitac, dotClass: 'bg-purple-500', activeClass: 'bg-purple-700 text-white' },
+              ] as const
+            ).map((opt) => {
+              const active = coverageFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setCoverageFilter(opt.id)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg transition-all ${
+                    active ? `${opt.activeClass} shadow-xs` : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${active ? 'bg-white' : opt.dotClass}`} />
+                  <span>{opt.label}</span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      active ? 'text-white/85' : 'text-slate-400'
+                    }`}
+                  >
+                    {opt.count.toLocaleString('id-ID')}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowCoverageOverlay((prev) => !prev)}
+              title="Tampilkan atau sembunyikan garis batas RFS/SITAC di peta"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition-all ${
+                showCoverageOverlay
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-slate-50 text-slate-500 border-slate-200'
+              }`}
+            >
+              <span>{showCoverageOverlay ? 'Garis On' : 'Garis Off'}</span>
+            </button>
+          </div>
+
+          <Legend thresholds={scoreThresholds} />
+        </div>
 
         {/* Google My Maps Official ICONNET Coverage Modal */}
         <CoverageMapModal

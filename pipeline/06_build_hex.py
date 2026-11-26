@@ -150,6 +150,25 @@ def build_final_hexes(write_fallback: bool = True):
     df_merged["bps_spending"] = df_merged["kabupaten"].map(bps_spending_map).fillna(1300000).astype(int)
     df_merged["c_economy"] = compute_percentile_rank(df_merged["bps_spending"]).round(4)
 
+    # Optional internal ICONNET coverage layer (stays local & Supabase-only, never in public fallback)
+    cov_file = DATA_DIR / "hex_iconnet_coverage.parquet"
+    if cov_file.exists():
+        df_cov = pd.read_parquet(cov_file)
+        df_merged = df_merged.merge(
+            df_cov[["h3_index", "rfs_pct", "sitac_pct", "fat_count", "iconnet_status"]],
+            on="h3_index",
+            how="left",
+        )
+        df_merged["rfs_pct"] = df_merged["rfs_pct"].fillna(0.0).astype(float)
+        df_merged["sitac_pct"] = df_merged["sitac_pct"].fillna(0.0).astype(float)
+        df_merged["fat_count"] = df_merged["fat_count"].fillna(0).astype(int)
+        df_merged["iconnet_status"] = df_merged["iconnet_status"].fillna("uncovered").astype(str)
+    else:
+        df_merged["rfs_pct"] = 0.0
+        df_merged["sitac_pct"] = 0.0
+        df_merged["fat_count"] = 0
+        df_merged["iconnet_status"] = "uncovered"
+
     # 5. Baseline score using DEFAULT_WEIGHTS
     df_merged["score"] = np.where(
         df_merged["excluded"],

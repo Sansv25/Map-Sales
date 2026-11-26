@@ -1,5 +1,5 @@
 import { cellToBoundary } from 'h3-js';
-import type { HexFeature, HexFeatureCollection, TriggerBreakdown } from './types';
+import type { HexFeature, HexFeatureCollection, IconnetCoverageStatus, TriggerBreakdown } from './types';
 
 export type CompactHexRow = [
   string, // 0: h3_index
@@ -19,11 +19,15 @@ export type CompactHexRow = [
   number, // 14: c_economy
   number, // 15: pln_infra_count
   number, // 16: bps_spending
-  boolean // 17: excluded
+  boolean, // 17: excluded
+  number?, // 18: rfs_pct
+  number?, // 19: sitac_pct
+  number?, // 20: fat_count
+  IconnetCoverageStatus? // 21: iconnet_status
 ];
 
 export interface CompactHexPayload {
-  v: 1;
+  v: 1 | 2;
   updated_at: string | null;
   rows: CompactHexRow[];
 }
@@ -61,6 +65,10 @@ export function compactToFeatureCollection(p: CompactHexPayload): HexFeatureColl
       pln_infra_count: r[15],
       bps_spending: r[16],
       excluded: r[17],
+      rfs_pct: typeof r[18] === 'number' ? r[18] : 0,
+      sitac_pct: typeof r[19] === 'number' ? r[19] : 0,
+      fat_count: typeof r[20] === 'number' ? r[20] : 0,
+      iconnet_status: (r[21] as IconnetCoverageStatus | undefined) ?? 'uncovered',
       updated_at: p.updated_at ?? undefined,
     },
   }));

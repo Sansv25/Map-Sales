@@ -68,6 +68,10 @@ def load_to_supabase():
             float(row["c_pln"]),
             float(row["c_economy"]),
             bool(row["excluded"]),
+            float(row.get("rfs_pct", 0.0)),
+            float(row.get("sitac_pct", 0.0)),
+            int(row.get("fat_count", 0)),
+            str(row.get("iconnet_status", "uncovered")),
         ))
 
     insert_query = """
@@ -93,6 +97,10 @@ def load_to_supabase():
         c_pln,
         c_economy,
         excluded,
+        rfs_pct,
+        sitac_pct,
+        fat_count,
+        iconnet_status,
         updated_at
     ) VALUES %s
     ON CONFLICT (h3_index) DO UPDATE SET
@@ -116,10 +124,14 @@ def load_to_supabase():
         c_pln = EXCLUDED.c_pln,
         c_economy = EXCLUDED.c_economy,
         excluded = EXCLUDED.excluded,
+        rfs_pct = EXCLUDED.rfs_pct,
+        sitac_pct = EXCLUDED.sitac_pct,
+        fat_count = EXCLUDED.fat_count,
+        iconnet_status = EXCLUDED.iconnet_status,
         updated_at = now();
     """
 
-    template = "(%s, ST_GeomFromText(%s, 4326), %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
+    template = "(%s, ST_GeomFromText(%s, 4326), %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())"
 
     batch_size = 500
     total_tuples = len(tuples)

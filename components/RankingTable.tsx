@@ -54,6 +54,9 @@ export default function RankingTable({
       'Skor Rata-Rata',
       'Skor Tertinggi',
       'Jumlah Hexagon',
+      'Hex Sudah RFS',
+      'Hex Kendala SITAC',
+      'Hex Belum Cover',
       'Total Bangunan',
       'Estimasi Penduduk',
       'Total POI Pemicu',
@@ -70,6 +73,9 @@ export default function RankingTable({
       r.avgScore,
       r.maxScore,
       r.hexCount,
+      r.rfsHexCount,
+      r.sitacHexCount,
+      r.uncoveredHexCount,
       r.buildingCount,
       r.population,
       r.triggerCount,
@@ -214,6 +220,18 @@ export default function RankingTable({
                     </span>
                     <span>•</span>
                     <span className="font-bold text-orange-700">{item.hotHexCount} hex panas</span>
+                    {item.rfsHexCount > 0 && (
+                      <>
+                        <span>•</span>
+                        <span className="font-semibold text-emerald-700">{item.rfsHexCount} RFS</span>
+                      </>
+                    )}
+                    {item.sitacHexCount > 0 && (
+                      <>
+                        <span>•</span>
+                        <span className="font-semibold text-purple-700">{item.sitacHexCount} SITAC</span>
+                      </>
+                    )}
                     <span>•</span>
                     <span>{item.hexCount} total</span>
                     <span>•</span>

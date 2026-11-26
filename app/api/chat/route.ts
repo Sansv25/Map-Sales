@@ -28,6 +28,10 @@ interface HexContextItem {
   bps_spending?: number;
   c_pln?: number;
   c_economy?: number;
+  rfs_pct?: number;
+  sitac_pct?: number;
+  fat_count?: number;
+  iconnet_status?: string;
 }
 
 interface OrderedStopContext extends PlaceItem {
@@ -116,8 +120,18 @@ export async function POST(req: Request) {
             }`
           : '';
 
+        const statusLabel =
+          h.iconnet_status === 'sitac_issue'
+            ? `Kendala SITAC/Perijinan (${Math.round((h.sitac_pct ?? 0) * 100)}% overlap SITAC, FAT: ${Number(h.fat_count ?? 0)})`
+            : h.iconnet_status === 'rfs'
+            ? `Sudah RFS ICONNET (${Math.round((h.rfs_pct ?? 0) * 100)}% cakupan, FAT/Splitter: ${Number(h.fat_count ?? 0)})`
+            : h.iconnet_status === 'fat_only'
+            ? `Ada ${Number(h.fat_count ?? 0)} titik FAT/Splitter (non-poligon RFS)`
+            : 'Belum Tercover Poligon RFS (Area Ekspansi / Greenfield)';
+
         return `Hexagon ${i + 1} (${cleanName(h.kecamatan) || 'Bali'}, ${cleanName(h.kabupaten)} - ID: ${cleanName(h.h3_index)}):
 - Skor Potensi: ${h.score ?? '—'} / 100
+- Status Jaringan ICONNET: ${statusLabel}
 - Bangunan: ${Number(h.building_count || 0).toLocaleString('id-ID')} unit | Penduduk: ${Math.round(Number(h.population || 0)).toLocaleString('id-ID')} jiwa
 - Fasilitas Pemicu (POI): ${Number(h.trigger_count || 0)} (${tbStr})
 - Aset Infrastruktur PLN: ${Number(h.pln_infra_count ?? 0)} aset${speedPart}`;
@@ -168,8 +182,11 @@ Fokus utamamu adalah:
    - Kafe / Ruko: Paket 35-50 Mbps (Kasir POS, QRIS, WiFi Pengunjung).
    - Perkantoran / Usaha: Paket 50-100 Mbps (Operasional kerja & Cloud).
    - Villa / Hotel: Paket 100 Mbps (WiFi Tamu & CCTV).
-3. **INDIKATOR INFRASTRUKTUR PLN:**
+3. **INDIKATOR INFRASTRUKTUR PLN & STATUS COVERAGE ICONNET:**
    - Gunakan jumlah aset PLN per hexagon hanya sebagai indikator kesiapan infrastruktur. Jangan menyebut lokasi tiang tertentu karena koordinat tiang tidak tersedia.
+   - Jika Status Jaringan ICONNET = **Sudah RFS**: utamakan pendekatan closing cepat / siap instalasi di sekitar lokasi.
+   - Jika Status = **Kendala SITAC/Perijinan**: ingatkan sales agar verifikasi izin ODP/tiang ke tim operasi sebelum menjanjikan tanggal pasang.
+   - Jika Status = **Belum Tercover Poligon RFS**: posisikan prospek sebagai pengumpulan permintaan (*demand pooling*) / usulan perluasan jaringan.
 
 PEDOMAN FORMAT TEKS (SANGAT PENTING):
 - Buat rencana rute dengan format tabel atau poin bernomor yang sangat rapi dan mudah dibaca di layar HP saat berkendara/berjalan.

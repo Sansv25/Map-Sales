@@ -13,6 +13,9 @@ import {
   Radio,
   Route,
   X,
+  CheckCircle2,
+  AlertTriangle,
+  Compass,
 } from 'lucide-react';
 
 interface HexMetricsTabProps {
@@ -46,6 +49,12 @@ export default function HexMetricsTab({
   placesCount,
   onGenerateRoute,
 }: HexMetricsTabProps) {
+  const rfsHexes = selectedHexes.filter((h) => h.iconnet_status === 'rfs');
+  const sitacHexes = selectedHexes.filter((h) => h.iconnet_status === 'sitac_issue');
+  const totalFat = selectedHexes.reduce((sum, h) => sum + (h.fat_count ?? 0), 0);
+  const maxRfsPct = selectedHexes.reduce((mx, h) => Math.max(mx, h.rfs_pct ?? 0), 0);
+  const maxSitacPct = selectedHexes.reduce((mx, h) => Math.max(mx, h.sitac_pct ?? 0), 0);
+
   return (
     <div className="p-3.5 space-y-3">
       <div className="p-3 rounded-xl bg-gradient-to-br from-slate-900 via-blue-950 to-slate-800 text-white shadow-inner flex items-center justify-between border border-cyan-500/20">
@@ -63,6 +72,45 @@ export default function HexMetricsTab({
           <span className="text-[10px] text-slate-400 font-mono">Estimasi Potensi</span>
         </div>
       </div>
+
+      {/* Internal ICONNET Coverage Status Banner */}
+      {sitacHexes.length > 0 ? (
+        <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 flex items-start gap-2 text-xs">
+          <AlertTriangle className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-bold leading-tight">
+              Kendala SITAC / Perijinan ({sitacHexes.length}/{selectedHexes.length} hex • maks {Math.round(maxSitacPct * 100)}%)
+            </p>
+            <p className="text-[11px] text-purple-700 mt-0.5">
+              Area bertanda SITAC ISSUE pada data ICONNET RBNT. Cek izin penarikan kabel/tiang sebelum janji pasang.
+            </p>
+          </div>
+        </div>
+      ) : rfsHexes.length > 0 ? (
+        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-2 text-xs">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-bold leading-tight">
+              Sudah RFS ICONNET ({rfsHexes.length}/{selectedHexes.length} hex • maks {Math.round(maxRfsPct * 100)}%)
+            </p>
+            <p className="text-[11px] text-emerald-700 mt-0.5">
+              Area siap jual / canvassing langsung{totalFat > 0 ? ` • Terdata ${totalFat} titik FAT/Splitter.` : '.'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2 text-xs">
+          <Compass className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-bold leading-tight">
+              {totalFat > 0 ? `Terdata ${totalFat} Titik FAT (Non-Poligon RFS)` : 'Belum Tercover Poligon RFS ICONNET'}
+            </p>
+            <p className="text-[11px] text-amber-700 mt-0.5">
+              Cocok untuk pemetaan prospek permintaan / usulan ekspansi jaringan baru.
+            </p>
+          </div>
+        </div>
+      )}
 
       <button
         type="button"
@@ -141,33 +189,47 @@ export default function HexMetricsTab({
           Hexagon dalam Zona Canvassing ({selectedHexes.length})
         </p>
         <div className="space-y-1">
-          {selectedHexes.map((h, idx) => (
-            <div
-              key={h.h3_index}
-              className="p-2 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-between text-xs"
-            >
-              <div>
-                <span className="font-bold text-slate-800">
-                  {idx + 1}. Kec. {h.kecamatan || 'Bali'} {h.desa ? `(${h.desa})` : ''}
-                </span>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  ID: {h.h3_index.slice(0, 10)}... • Update: {formatLastUpdateWita(h.updated_at)}
-                </p>
+          {selectedHexes.map((h, idx) => {
+            const covBadge =
+              h.iconnet_status === 'sitac_issue'
+                ? { text: 'SITAC', cls: 'bg-purple-100 text-purple-800' }
+                : h.iconnet_status === 'rfs'
+                ? { text: `RFS ${Math.round((h.rfs_pct ?? 0) * 100)}%`, cls: 'bg-emerald-100 text-emerald-800' }
+                : h.iconnet_status === 'fat_only'
+                ? { text: `${h.fat_count ?? 0} FAT`, cls: 'bg-sky-100 text-sky-800' }
+                : { text: 'Belum RFS', cls: 'bg-amber-100 text-amber-800' };
+
+            return (
+              <div
+                key={h.h3_index}
+                className="p-2 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-between text-xs"
+              >
+                <div className="min-w-0 pr-2">
+                  <span className="font-bold text-slate-800 block truncate">
+                    {idx + 1}. Kec. {h.kecamatan || 'Bali'} {h.desa ? `(${h.desa})` : ''}
+                  </span>
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    ID: {h.h3_index.slice(0, 10)}... • Update: {formatLastUpdateWita(h.updated_at)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={`font-bold px-1.5 py-0.5 rounded text-[10px] ${covBadge.cls}`}>
+                    {covBadge.text}
+                  </span>
+                  <span className="font-bold text-blue-700 bg-blue-100/70 px-1.5 py-0.5 rounded text-[10px]">
+                    Skor {h.score ?? '—'}
+                  </span>
+                  <button
+                    onClick={() => onRemoveHex(h.h3_index)}
+                    className="text-slate-400 hover:text-rose-600 p-0.5 rounded"
+                    title="Hapus dari zona"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-blue-700 bg-blue-100/70 px-1.5 py-0.5 rounded text-[10px]">
-                  Skor {h.score ?? '—'}
-                </span>
-                <button
-                  onClick={() => onRemoveHex(h.h3_index)}
-                  className="text-slate-400 hover:text-rose-600 p-0.5 rounded"
-                  title="Hapus dari zona"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

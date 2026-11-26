@@ -49,3 +49,5 @@ next-env.d.ts
 
 # local temp
 supabase/.temp/
+*.kml
+*.kmz

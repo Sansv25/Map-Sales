@@ -30,10 +30,17 @@ export interface HexProperties {
   bps_spending?: number;
   c_pln?: number;
   c_economy?: number;
+  rfs_pct?: number;
+  sitac_pct?: number;
+  fat_count?: number;
+  iconnet_status?: IconnetCoverageStatus;
   excluded: boolean;
   updated_at?: string;
   score?: number; // Calculated dynamically on client
 }
+
+export type IconnetCoverageStatus = 'rfs' | 'sitac_issue' | 'fat_only' | 'uncovered';
+export type CoverageFilter = 'ALL' | 'rfs' | 'uncovered' | 'sitac_issue';
 
 export interface HexGeometry {
   type: 'Polygon';

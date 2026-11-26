@@ -1,7 +1,7 @@
 // lib/scoring.ts
 // Pure client-side scoring functions, ranking aggregations, and color scales
 
-import type { HexFeature, ScoringWeights } from './types';
+import type { CoverageFilter, HexFeature, ScoringWeights } from './types';
 
 export const OOKLA_ENABLED = process.env.NEXT_PUBLIC_ENABLE_OOKLA === 'true';
 
@@ -68,6 +68,9 @@ export interface AreaRankingItem {
   hotHexCount: number;
   hotPopulation: number;
   hexCount: number;
+  rfsHexCount: number;
+  sitacHexCount: number;
+  uncoveredHexCount: number;
   buildingCount: number;
   population: number;
   triggerCount: number;
@@ -79,14 +82,16 @@ export interface AreaRankingItem {
 
 /**
  * Aggregates non-excluded hexagons by Kecamatan, computes weighted rankings and template-based summaries.
- * Supports hotspot count ('hot'), population inside hotspots ('hotPop'), and average score ('avg').
+ * Supports hotspot count ('hot'), population inside hotspots ('hotPop'), avg score ('avg'),
+ * and optional internal ICONNET coverage filtering ('ALL' | 'rfs' | 'uncovered' | 'sitac_issue').
  */
 export function calculateAreaRankings(
   features: HexFeature[],
   weights: ScoringWeights = DEFAULT_SCORING_WEIGHTS,
   filterKabupaten?: string,
   sortBy: RankingSortMode = 'hot',
-  hotThreshold?: number
+  hotThreshold?: number,
+  coverageFilter: CoverageFilter = 'ALL'
 ): AreaRankingItem[] {
   const resolvedHotThreshold =
     typeof hotThreshold === 'number' && Number.isFinite(hotThreshold)
@@ -105,6 +110,9 @@ export function calculateAreaRankings(
     scores: number[];
     hotHexCount: number;
     hotPopulation: number;
+    rfsHexCount: number;
+    sitacHexCount: number;
+    uncoveredHexCount: number;
     buildings: number;
     population: number;
     triggers: number;
@@ -124,6 +132,11 @@ export function calculateAreaRankings(
     if (p.excluded) continue;
     if (filterKabupaten && filterKabupaten !== 'ALL' && p.kabupaten !== filterKabupaten) continue;
 
+    const status = p.iconnet_status ?? 'uncovered';
+    if (coverageFilter === 'rfs' && status !== 'rfs') continue;
+    if (coverageFilter === 'sitac_issue' && status !== 'sitac_issue') continue;
+    if (coverageFilter === 'uncovered' && status !== 'uncovered' && status !== 'fat_only') continue;
+
     const kec = p.kecamatan || 'Lainnya';
     const kab = p.kabupaten || 'Bali';
     const key = `${kab}___${kec}`;
@@ -135,6 +148,9 @@ export function calculateAreaRankings(
         scores: [],
         hotHexCount: 0,
         hotPopulation: 0,
+        rfsHexCount: 0,
+        sitacHexCount: 0,
+        uncoveredHexCount: 0,
         buildings: 0,
         population: 0,
         triggers: 0,
@@ -152,6 +168,13 @@ export function calculateAreaRankings(
     if (currentScore >= resolvedHotThreshold) {
       groups[key].hotHexCount += 1;
       groups[key].hotPopulation += p.population || 0;
+    }
+    if (status === 'rfs') {
+      groups[key].rfsHexCount += 1;
+    } else if (status === 'sitac_issue') {
+      groups[key].sitacHexCount += 1;
+    } else {
+      groups[key].uncoveredHexCount += 1;
     }
     groups[key].buildings += p.building_count || 0;
     groups[key].population += p.population || 0;
@@ -238,6 +261,9 @@ export function calculateAreaRankings(
       hotHexCount: g.hotHexCount,
       hotPopulation: Math.round(g.hotPopulation),
       hexCount: g.count,
+      rfsHexCount: g.rfsHexCount,
+      sitacHexCount: g.sitacHexCount,
+      uncoveredHexCount: g.uncoveredHexCount,
       buildingCount: g.buildings,
       population: Math.round(g.population),
       triggerCount: g.triggers,

@@ -585,6 +585,7 @@ export default function HexDetail({
             routeTargetCount={routeTargetCount}
             userLocation={userLocation}
             uniqueKecamatans={uniqueKecamatans}
+            sitacWarningCount={selectedHexes.filter((h) => h.iconnet_status === 'sitac_issue').length}
             visits={visits}
             visitAuth={visitAuth}
             onPinLogin={handlePinLogin}

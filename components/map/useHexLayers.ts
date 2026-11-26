@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import type { HexFeatureCollection, ScoringWeights } from '@/lib/types';
+import type { CoverageFilter, HexFeatureCollection, ScoringWeights } from '@/lib/types';
 import type { OrderedStop } from '@/lib/routing';
 import { fillColorExpression } from '@/lib/scoreExpression';
 
@@ -8,6 +8,91 @@ export const MAP_STYLES = {
   liberty: 'https://tiles.openfreemap.org/styles/liberty',
   positron: 'https://tiles.openfreemap.org/styles/positron',
 };
+
+function buildFillOpacityExpr(
+  isSelectedExpr: maplibregl.ExpressionSpecification,
+  hasSelected: boolean,
+  heatmapOpacity: number,
+  coverageFilter: CoverageFilter
+): maplibregl.ExpressionSpecification {
+  const dimmedOpacity = hasSelected ? 0.14 : heatmapOpacity;
+  if (coverageFilter === 'rfs') {
+    return [
+      'case',
+      isSelectedExpr,
+      0.0,
+      ['==', ['get', 'excluded'], true],
+      0.04,
+      ['==', ['get', 'iconnet_status'], 'rfs'],
+      dimmedOpacity,
+      0.06,
+    ];
+  }
+  if (coverageFilter === 'sitac_issue') {
+    return [
+      'case',
+      isSelectedExpr,
+      0.0,
+      ['==', ['get', 'excluded'], true],
+      0.04,
+      ['==', ['get', 'iconnet_status'], 'sitac_issue'],
+      Math.max(heatmapOpacity, 0.8),
+      0.06,
+    ];
+  }
+  if (coverageFilter === 'uncovered') {
+    return [
+      'case',
+      isSelectedExpr,
+      0.0,
+      ['==', ['get', 'excluded'], true],
+      0.06,
+      ['in', ['get', 'iconnet_status'], ['literal', ['uncovered', 'fat_only']]],
+      dimmedOpacity,
+      0.06,
+    ];
+  }
+  return [
+    'case',
+    isSelectedExpr,
+    0.0,
+    ['==', ['get', 'excluded'], true],
+    0.15,
+    hasSelected ? 0.18 : heatmapOpacity,
+  ];
+}
+
+function buildCoverageOutlineOpacityExpr(
+  isSelectedExpr: maplibregl.ExpressionSpecification,
+  showCoverageOverlay: boolean,
+  coverageFilter: CoverageFilter
+): number | maplibregl.ExpressionSpecification {
+  if (!showCoverageOverlay && coverageFilter === 'ALL') {
+    return 0;
+  }
+  const statusExpr: maplibregl.ExpressionSpecification = [
+    'coalesce',
+    ['get', 'iconnet_status'],
+    'uncovered',
+  ];
+  if (coverageFilter === 'rfs') {
+    return ['case', isSelectedExpr, 0.0, ['==', statusExpr, 'rfs'], 0.9, 0.0];
+  }
+  if (coverageFilter === 'sitac_issue') {
+    return ['case', isSelectedExpr, 0.0, ['==', statusExpr, 'sitac_issue'], 0.95, 0.0];
+  }
+  if (coverageFilter === 'uncovered') {
+    return ['case', isSelectedExpr, 0.0, ['==', statusExpr, 'fat_only'], 0.8, 0.0];
+  }
+  return [
+    'case',
+    isSelectedExpr,
+    0.0,
+    ['in', statusExpr, ['literal', ['rfs', 'sitac_issue', 'fat_only']]],
+    0.85,
+    0.0,
+  ];
+}
 
 interface UseHexLayersParams {
   mapRef: MutableRefObject<maplibregl.Map | null>;
@@ -20,6 +105,8 @@ interface UseHexLayersParams {
   selectedH3Indices: string[];
   selectedH3Key: string;
   heatmapOpacity: number;
+  coverageFilter: CoverageFilter;
+  showCoverageOverlay: boolean;
   routeGeoJson: GeoJSON.Feature<GeoJSON.LineString> | null;
   routeStops: OrderedStop[];
   loadPoiPinsForHexes: (h3List: string[], mapInstance: maplibregl.Map) => Promise<void>;
@@ -36,6 +123,8 @@ export function useHexLayers({
   selectedH3Indices,
   selectedH3Key,
   heatmapOpacity,
+  coverageFilter,
+  showCoverageOverlay,
   routeGeoJson,
   routeStops,
   loadPoiPinsForHexes,
@@ -44,6 +133,8 @@ export function useHexLayers({
   const colorStopsRef = useRef(colorStops);
   const selectedH3Ref = useRef(selectedH3Indices);
   const heatmapOpacityRef = useRef(heatmapOpacity);
+  const coverageFilterRef = useRef(coverageFilter);
+  const showCoverageOverlayRef = useRef(showCoverageOverlay);
   const routeGeoJsonRef = useRef(routeGeoJson);
   const routeStopsRef = useRef(routeStops);
 
@@ -52,13 +143,17 @@ export function useHexLayers({
     colorStopsRef.current = colorStops;
     selectedH3Ref.current = selectedH3Indices;
     heatmapOpacityRef.current = heatmapOpacity;
+    coverageFilterRef.current = coverageFilter;
+    showCoverageOverlayRef.current = showCoverageOverlay;
     routeGeoJsonRef.current = routeGeoJson;
     routeStopsRef.current = routeStops;
-  }, [weights, colorStops, selectedH3Indices, heatmapOpacity, routeGeoJson, routeStops]);
+  }, [weights, colorStops, selectedH3Indices, heatmapOpacity, coverageFilter, showCoverageOverlay, routeGeoJson, routeStops]);
 
   const addSourcesAndLayers = useCallback((map: maplibregl.Map, currentGeoJson: GeoJSON.FeatureCollection) => {
     const activeH3 = selectedH3Ref.current;
     const opacity = heatmapOpacityRef.current;
+    const activeCovFilter = coverageFilterRef.current;
+    const activeCovOverlay = showCoverageOverlayRef.current;
     const activeRouteGeoJson = routeGeoJsonRef.current;
     const activeStops = routeStopsRef.current;
 
@@ -105,14 +200,12 @@ export function useHexLayers({
         source: 'bali-hexes',
         paint: {
           'fill-color': fillColorExpression(weightsRef.current, colorStopsRef.current),
-          'fill-opacity': [
-            'case',
+          'fill-opacity': buildFillOpacityExpr(
             isSelectedExpr,
-            0.0,
-            ['==', ['get', 'excluded'], true],
-            0.15,
-            activeH3.length > 0 ? 0.18 : opacity,
-          ],
+            activeH3.length > 0,
+            opacity,
+            activeCovFilter
+          ),
         },
       });
     }
@@ -126,6 +219,37 @@ export function useHexLayers({
           'line-color': '#475569',
           'line-width': 0.7,
           'line-opacity': ['case', isSelectedExpr, 0.0, activeH3.length > 0, 0.18, 0.4],
+        },
+      });
+    }
+
+    if (!map.getLayer('hex-coverage-outline')) {
+      map.addLayer({
+        id: 'hex-coverage-outline',
+        type: 'line',
+        source: 'bali-hexes',
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'iconnet_status'],
+            'rfs', '#059669',
+            'sitac_issue', '#9333ea',
+            'fat_only', '#0284c7',
+            'rgba(0,0,0,0)',
+          ],
+          'line-width': [
+            'match',
+            ['get', 'iconnet_status'],
+            'sitac_issue', 2.4,
+            'rfs', 1.5,
+            'fat_only', 1.6,
+            0,
+          ],
+          'line-opacity': buildCoverageOutlineOpacityExpr(
+            isSelectedExpr,
+            activeCovOverlay,
+            activeCovFilter
+          ),
         },
       });
     }
@@ -295,14 +419,11 @@ export function useHexLayers({
     const isSelectedExpr: maplibregl.ExpressionSpecification =
       h3List.length > 0 ? ['in', ['get', 'h3_index'], ['literal', h3List]] : ['==', 1, 0];
 
-    map.setPaintProperty('hex-fill', 'fill-opacity', [
-      'case',
-      isSelectedExpr,
-      0.0,
-      ['==', ['get', 'excluded'], true],
-      0.15,
-      h3List.length > 0 ? 0.18 : heatmapOpacity,
-    ]);
+    map.setPaintProperty(
+      'hex-fill',
+      'fill-opacity',
+      buildFillOpacityExpr(isSelectedExpr, h3List.length > 0, heatmapOpacity, coverageFilter)
+    );
 
     if (map.getLayer('hex-highlight')) {
       map.setPaintProperty('hex-highlight', 'line-opacity', ['case', isSelectedExpr, 1.0, 0.0]);
@@ -315,11 +436,19 @@ export function useHexLayers({
         isSelectedExpr,
         0.0,
         h3List.length > 0,
-        0.18,
-        0.4,
+        0.14,
+        coverageFilter !== 'ALL' ? 0.15 : 0.4,
       ]);
     }
-  }, [mapRef, selectedH3Key, heatmapOpacity, mapLoaded]);
+
+    if (map.getLayer('hex-coverage-outline')) {
+      map.setPaintProperty(
+        'hex-coverage-outline',
+        'line-opacity',
+        buildCoverageOutlineOpacityExpr(isSelectedExpr, showCoverageOverlay, coverageFilter)
+      );
+    }
+  }, [mapRef, selectedH3Key, heatmapOpacity, coverageFilter, showCoverageOverlay, mapLoaded]);
 
   useEffect(() => {
     const map = mapRef.current;
