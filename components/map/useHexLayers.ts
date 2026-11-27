@@ -9,6 +9,22 @@ export const MAP_STYLES = {
   positron: 'https://tiles.openfreemap.org/styles/positron',
 };
 
+function buildFillColorExpr(
+  weights: ScoringWeights,
+  colorStops: (number | string)[] | undefined,
+  coverageFilter: CoverageFilter
+): maplibregl.ExpressionSpecification {
+  if (coverageFilter === 'sitac_issue') {
+    return [
+      'case',
+      ['==', ['coalesce', ['get', 'iconnet_status'], 'uncovered'], 'sitac_issue'],
+      '#9333ea',
+      '#e2e8f0',
+    ];
+  }
+  return fillColorExpression(weights, colorStops);
+}
+
 function buildFillOpacityExpr(
   isSelectedExpr: maplibregl.ExpressionSpecification,
   hasSelected: boolean,
@@ -16,6 +32,11 @@ function buildFillOpacityExpr(
   coverageFilter: CoverageFilter
 ): maplibregl.ExpressionSpecification {
   const dimmedOpacity = hasSelected ? 0.14 : heatmapOpacity;
+  const statusExpr: maplibregl.ExpressionSpecification = [
+    'coalesce',
+    ['get', 'iconnet_status'],
+    'uncovered',
+  ];
   if (coverageFilter === 'rfs') {
     return [
       'case',
@@ -23,21 +44,20 @@ function buildFillOpacityExpr(
       0.0,
       ['==', ['get', 'excluded'], true],
       0.04,
-      ['==', ['get', 'iconnet_status'], 'rfs'],
+      ['==', statusExpr, 'rfs'],
       dimmedOpacity,
       0.06,
     ];
   }
   if (coverageFilter === 'sitac_issue') {
+    // Highlight all SITAC issue hexagons vividly in purple even if low-density/peripheral
     return [
       'case',
       isSelectedExpr,
       0.0,
-      ['==', ['get', 'excluded'], true],
+      ['==', statusExpr, 'sitac_issue'],
+      0.85,
       0.04,
-      ['==', ['get', 'iconnet_status'], 'sitac_issue'],
-      Math.max(heatmapOpacity, 0.8),
-      0.06,
     ];
   }
   if (coverageFilter === 'uncovered') {
@@ -199,7 +219,11 @@ export function useHexLayers({
         type: 'fill',
         source: 'bali-hexes',
         paint: {
-          'fill-color': fillColorExpression(weightsRef.current, colorStopsRef.current),
+          'fill-color': buildFillColorExpr(
+            weightsRef.current,
+            colorStopsRef.current,
+            activeCovFilter
+          ),
           'fill-opacity': buildFillOpacityExpr(
             isSelectedExpr,
             activeH3.length > 0,
@@ -231,18 +255,18 @@ export function useHexLayers({
         paint: {
           'line-color': [
             'match',
-            ['get', 'iconnet_status'],
+            ['coalesce', ['get', 'iconnet_status'], 'uncovered'],
             'rfs', '#059669',
-            'sitac_issue', '#9333ea',
+            'sitac_issue', '#6b21a8',
             'fat_only', '#0284c7',
             'rgba(0,0,0,0)',
           ],
           'line-width': [
             'match',
-            ['get', 'iconnet_status'],
-            'sitac_issue', 2.4,
-            'rfs', 1.5,
-            'fat_only', 1.6,
+            ['coalesce', ['get', 'iconnet_status'], 'uncovered'],
+            'sitac_issue', 3.2,
+            'rfs', 1.6,
+            'fat_only', 1.8,
             0,
           ],
           'line-opacity': buildCoverageOutlineOpacityExpr(
@@ -453,6 +477,10 @@ export function useHexLayers({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded || !map.getLayer('hex-fill')) return;
-    map.setPaintProperty('hex-fill', 'fill-color', fillColorExpression(weights, colorStops));
-  }, [mapRef, weights, colorStops, mapLoaded]);
+    map.setPaintProperty(
+      'hex-fill',
+      'fill-color',
+      buildFillColorExpr(weights, colorStops, coverageFilter)
+    );
+  }, [mapRef, weights, colorStops, coverageFilter, mapLoaded]);
 }

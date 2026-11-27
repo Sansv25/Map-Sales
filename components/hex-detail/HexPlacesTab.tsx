@@ -131,7 +131,7 @@ export default function HexPlacesTab({
     <div className="p-3.5 space-y-3">
       {sitacWarningCount > 0 && (
         <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-[11px] leading-snug">
-          <strong className="font-bold">⚠️ Peringatan SITAC ({sitacWarningCount} hex):</strong> Sebagian area terpilih masuk zona kendala perijinan/SITAC ICONNET. Konfirmasi status izin ODP/tiang sebelum janji instalasi.
+          <strong className="font-bold">⚠️ Perhatian Kendala Izin / SITAC ({sitacWarningCount} zona):</strong> Wilayah ini tercatat ada kendala izin desa, perumahan, atau jalur kabel. Pastikan status izin lapangan aman ke koordinator sebelum menjanjikan jadwal pasang.
         </div>
       )}
 

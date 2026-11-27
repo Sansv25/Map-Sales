@@ -223,13 +223,13 @@ export default function RankingTable({
                     {item.rfsHexCount > 0 && (
                       <>
                         <span>•</span>
-                        <span className="font-semibold text-emerald-700">{item.rfsHexCount} RFS</span>
+                        <span className="font-semibold text-emerald-700">{item.rfsHexCount} Siap Pasang</span>
                       </>
                     )}
                     {item.sitacHexCount > 0 && (
                       <>
                         <span>•</span>
-                        <span className="font-semibold text-purple-700">{item.sitacHexCount} SITAC</span>
+                        <span className="font-semibold text-purple-700">{item.sitacHexCount} Kendala Izin</span>
                       </>
                     )}
                     <span>•</span>

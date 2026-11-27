@@ -273,16 +273,73 @@ export default function Home() {
     const counts = { all: 0, rfs: 0, uncovered: 0, sitac: 0 };
     if (!computedData) return counts;
     for (const f of computedData.features) {
-      if (f.properties.excluded) continue;
       if (selectedKabupaten !== 'ALL' && f.properties.kabupaten !== selectedKabupaten) continue;
-      counts.all += 1;
       const st = f.properties.iconnet_status ?? 'uncovered';
+      if (st === 'sitac_issue') {
+        counts.sitac += 1;
+      }
+      if (f.properties.excluded) continue;
+      counts.all += 1;
       if (st === 'rfs') counts.rfs += 1;
-      else if (st === 'sitac_issue') counts.sitac += 1;
-      else counts.uncovered += 1;
+      else if (st !== 'sitac_issue') counts.uncovered += 1;
     }
     return counts;
   }, [computedData, selectedKabupaten]);
+
+  // Group all SITAC-issue hexagons by Kecamatan so users can jump straight to problem zones
+  const sitacClusters = useMemo(() => {
+    if (!computedData) return [];
+    interface ClusterAcc {
+      kecamatan: string;
+      kabupaten: string;
+      count: number;
+      lngSum: number;
+      latSum: number;
+    }
+    const groups: Record<string, ClusterAcc> = {};
+    for (const f of computedData.features) {
+      if (f.properties.iconnet_status !== 'sitac_issue') continue;
+      if (selectedKabupaten !== 'ALL' && f.properties.kabupaten !== selectedKabupaten) continue;
+      const kec = f.properties.kecamatan || 'Lainnya';
+      const kab = f.properties.kabupaten || 'Bali';
+      const key = `${kab}___${kec}`;
+      if (!groups[key]) {
+        groups[key] = { kecamatan: kec, kabupaten: kab, count: 0, lngSum: 0, latSum: 0 };
+      }
+      const ring = f.geometry?.coordinates?.[0];
+      if (ring && ring.length > 0) {
+        let sLng = 0;
+        let sLat = 0;
+        for (const pt of ring) {
+          sLng += pt[0];
+          sLat += pt[1];
+        }
+        groups[key].lngSum += sLng / ring.length;
+        groups[key].latSum += sLat / ring.length;
+      }
+      groups[key].count += 1;
+    }
+    return Object.values(groups)
+      .map((g) => ({
+        kecamatan: g.kecamatan,
+        kabupaten: g.kabupaten,
+        count: g.count,
+        centerLng: g.count > 0 ? g.lngSum / g.count : 115.2,
+        centerLat: g.count > 0 ? g.latSum / g.count : -8.55,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [computedData, selectedKabupaten]);
+
+  const handleChangeCoverageFilter = (next: CoverageFilter) => {
+    setCoverageFilter(next);
+    if (next === 'sitac_issue') {
+      setShowCoverageOverlay(true);
+      if (sitacClusters.length > 0) {
+        setFlyToZoom(12.2);
+        setFlyToCoords([sitacClusters[0].centerLng, sitacClusters[0].centerLat]);
+      }
+    }
+  };
 
   // Recalculate Area Rankings instantly on client
   const areaRankings = useMemo(() => {
@@ -613,19 +670,86 @@ export default function Home() {
           onClose={() => setIsRankingTableOpen(false)}
         />
 
-        {/* Bottom-left Map Controls Dock: ICONNET Coverage Filter + Score Legend */}
+        {/* Bottom-left Map Controls Dock: SITAC Locator + ICONNET Coverage Filter + Score Legend */}
         <div className="absolute bottom-16 sm:bottom-7 left-3 sm:left-4 z-15 flex flex-col items-start gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]">
+          {coverageFilter === 'sitac_issue' && (
+            <div className="pointer-events-auto max-w-md p-2.5 rounded-xl bg-purple-950/95 text-white shadow-xl border border-purple-400/60 backdrop-blur-md space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-purple-200">
+                    ⚠️ Lokasi Kendala Izin / SITAC ({coverageCounts.sitac} zona ungu)
+                  </p>
+                  <p className="text-[11px] text-purple-100/90 leading-snug">
+                    Area kendala izin desa/perumahan atau jalur kabel. Klik wilayah di bawah untuk langsung geser peta:
+                  </p>
+                </div>
+              </div>
+              {sitacClusters.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {sitacClusters.map((c) => (
+                    <button
+                      key={`${c.kabupaten}_${c.kecamatan}`}
+                      type="button"
+                      onClick={() => {
+                        setFlyToZoom(13.2);
+                        setFlyToCoords([c.centerLng, c.centerLat]);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold shadow-xs transition-colors"
+                    >
+                      <span>📍 {c.kecamatan}</span>
+                      <span className="px-1 py-0.2 rounded bg-purple-900/70 text-purple-100 font-mono text-[10px]">
+                        {c.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-purple-200 italic">
+                  Tidak ada zona kendala izin di kabupaten yang sedang dipilih.
+                </p>
+              )}
+            </div>
+          )}
+
           <div
             role="group"
-            aria-label="Filter status coverage ICONNET"
-            className="pointer-events-auto flex flex-wrap items-center gap-1 p-1 bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 text-[11px] font-bold"
+            aria-label="Filter status jaringan ICONNET"
+            className="pointer-events-auto flex flex-wrap items-center gap-1 p-1.5 bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 text-xs font-bold"
           >
             {(
               [
-                { id: 'ALL', label: 'Semua', count: coverageCounts.all, dotClass: 'bg-slate-400', activeClass: 'bg-slate-900 text-white' },
-                { id: 'rfs', label: 'Sudah RFS', count: coverageCounts.rfs, dotClass: 'bg-emerald-500', activeClass: 'bg-emerald-700 text-white' },
-                { id: 'uncovered', label: 'Belum Cover', count: coverageCounts.uncovered, dotClass: 'bg-amber-500', activeClass: 'bg-amber-600 text-white' },
-                { id: 'sitac_issue', label: 'SITAC', count: coverageCounts.sitac, dotClass: 'bg-purple-500', activeClass: 'bg-purple-700 text-white' },
+                {
+                  id: 'ALL',
+                  label: 'Semua Area',
+                  hint: 'Tampilkan seluruh wilayah potensi di Bali',
+                  count: coverageCounts.all,
+                  dotClass: 'bg-slate-400',
+                  activeClass: 'bg-slate-900 text-white',
+                },
+                {
+                  id: 'rfs',
+                  label: 'Siap Pasang (RFS)',
+                  hint: 'Area sudah tercover jaringan ICONNET & siap jual langsung',
+                  count: coverageCounts.rfs,
+                  dotClass: 'bg-emerald-500',
+                  activeClass: 'bg-emerald-700 text-white',
+                },
+                {
+                  id: 'uncovered',
+                  label: 'Belum Tercover',
+                  hint: 'Area berpotensi yang belum masuk jaringan ICONNET',
+                  count: coverageCounts.uncovered,
+                  dotClass: 'bg-amber-500',
+                  activeClass: 'bg-amber-600 text-white',
+                },
+                {
+                  id: 'sitac_issue',
+                  label: 'Kendala Izin (SITAC)',
+                  hint: 'Area warna ungu dengan kendala izin desa, perumahan, atau kabel',
+                  count: coverageCounts.sitac,
+                  dotClass: 'bg-purple-600',
+                  activeClass: 'bg-purple-700 text-white',
+                },
               ] as const
             ).map((opt) => {
               const active = coverageFilter === opt.id;
@@ -633,16 +757,17 @@ export default function Home() {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setCoverageFilter(opt.id)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg transition-all ${
+                  title={opt.hint}
+                  onClick={() => handleChangeCoverageFilter(opt.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all ${
                     active ? `${opt.activeClass} shadow-xs` : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${active ? 'bg-white' : opt.dotClass}`} />
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-white' : opt.dotClass}`} />
                   <span>{opt.label}</span>
                   <span
                     className={`font-mono text-[10px] ${
-                      active ? 'text-white/85' : 'text-slate-400'
+                      active ? 'text-white/90' : 'text-slate-400'
                     }`}
                   >
                     {opt.count.toLocaleString('id-ID')}
@@ -653,14 +778,14 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setShowCoverageOverlay((prev) => !prev)}
-              title="Tampilkan atau sembunyikan garis batas RFS/SITAC di peta"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition-all ${
+              title="Nyalakan/matikan garis batas hijau (Siap Pasang) dan ungu (Kendala Izin) di peta"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-all ${
                 showCoverageOverlay
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 text-slate-500 border-slate-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200'
               }`}
             >
-              <span>{showCoverageOverlay ? 'Garis On' : 'Garis Off'}</span>
+              <span>{showCoverageOverlay ? 'Batas Jaringan: Nyala' : 'Batas Jaringan: Mati'}</span>
             </button>
           </div>
 

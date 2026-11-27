@@ -79,10 +79,10 @@ export default function HexMetricsTab({
           <AlertTriangle className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <p className="font-bold leading-tight">
-              Kendala SITAC / Perijinan ({sitacHexes.length}/{selectedHexes.length} hex • maks {Math.round(maxSitacPct * 100)}%)
+              Ada Kendala Izin / SITAC ({sitacHexes.length}/{selectedHexes.length} zona • irisan {Math.round(maxSitacPct * 100)}%)
             </p>
             <p className="text-[11px] text-purple-700 mt-0.5">
-              Area bertanda SITAC ISSUE pada data ICONNET RBNT. Cek izin penarikan kabel/tiang sebelum janji pasang.
+              Area ini tercatat punya kendala perizinan desa/perumahan atau penarikan kabel. Cek ke koordinator sebelum janji jadwal pasang.
             </p>
           </div>
         </div>
@@ -91,10 +91,10 @@ export default function HexMetricsTab({
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <p className="font-bold leading-tight">
-              Sudah RFS ICONNET ({rfsHexes.length}/{selectedHexes.length} hex • maks {Math.round(maxRfsPct * 100)}%)
+              Siap Pasang ICONNET ({rfsHexes.length}/{selectedHexes.length} zona tercover • {Math.round(maxRfsPct * 100)}%)
             </p>
             <p className="text-[11px] text-emerald-700 mt-0.5">
-              Area siap jual / canvassing langsung{totalFat > 0 ? ` • Terdata ${totalFat} titik FAT/Splitter.` : '.'}
+              Jaringan fiber sudah tersedia untuk jualan langsung{totalFat > 0 ? ` • Ada ${totalFat} titik sambungan FAT.` : '.'}
             </p>
           </div>
         </div>
@@ -103,10 +103,12 @@ export default function HexMetricsTab({
           <Compass className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="min-w-0">
             <p className="font-bold leading-tight">
-              {totalFat > 0 ? `Terdata ${totalFat} Titik FAT (Non-Poligon RFS)` : 'Belum Tercover Poligon RFS ICONNET'}
+              {totalFat > 0 ? `Ada ${totalFat} Titik Sambungan FAT (Perbatasan)` : 'Belum Masuk Jaringan ICONNET (Area Baru)'}
             </p>
             <p className="text-[11px] text-amber-700 mt-0.5">
-              Cocok untuk pemetaan prospek permintaan / usulan ekspansi jaringan baru.
+              {totalFat > 0
+                ? 'Titik FAT terdekat terdeteksi, tetapi belum masuk zona siap pasang RFS. Pastikan jangkauan kabel ke tim teknis.'
+                : 'Belum tercover jaringan RFS. Cocok untuk pendataan permintaan pelanggan & usulan perluasan jaringan baru.'}
             </p>
           </div>
         </div>
@@ -192,12 +194,12 @@ export default function HexMetricsTab({
           {selectedHexes.map((h, idx) => {
             const covBadge =
               h.iconnet_status === 'sitac_issue'
-                ? { text: 'SITAC', cls: 'bg-purple-100 text-purple-800' }
+                ? { text: 'Kendala Izin', cls: 'bg-purple-100 text-purple-800' }
                 : h.iconnet_status === 'rfs'
-                ? { text: `RFS ${Math.round((h.rfs_pct ?? 0) * 100)}%`, cls: 'bg-emerald-100 text-emerald-800' }
+                ? { text: `Siap Pasang ${Math.round((h.rfs_pct ?? 0) * 100)}%`, cls: 'bg-emerald-100 text-emerald-800' }
                 : h.iconnet_status === 'fat_only'
-                ? { text: `${h.fat_count ?? 0} FAT`, cls: 'bg-sky-100 text-sky-800' }
-                : { text: 'Belum RFS', cls: 'bg-amber-100 text-amber-800' };
+                ? { text: `${h.fat_count ?? 0} Titik FAT`, cls: 'bg-sky-100 text-sky-800' }
+                : { text: 'Belum Cover', cls: 'bg-amber-100 text-amber-800' };
 
             return (
               <div
