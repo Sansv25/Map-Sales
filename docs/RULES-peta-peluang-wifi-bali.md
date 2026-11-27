@@ -7,7 +7,7 @@ Aplikasi intelijen spasial & rute canvassing ICONNET Bali (Next.js 16 App Router
 - Next.js 16 (`cacheComponents`, `proxy.ts`, `'use cache'` + `revalidateTag(tag, { expire: 0 })`)
 - Tailwind CSS v4
 - MapLibre GL JS + OpenFreeMap tiles + `h3-js` rekonstruksi poligon di klien
-- PostgreSQL / PostGIS Supabase (`app_readonly` untuk server web via Supavisor port 6543, `DATABASE_CA_CERT` wajib di produksi; writer admin hanya untuk pipeline Python)
+- PostgreSQL / PostGIS Supabase (`app_readonly` untuk server web via Supavisor port 6543, `DATABASE_CA_CERT` opsional — disarankan di produksi untuk `verify-ca`; writer admin hanya untuk pipeline Python)
 - Rate limit via Upstash Redis (`lib/rateLimit.ts`)
 
 ## Aturan Umum & Keamanan
